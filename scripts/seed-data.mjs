@@ -1,7 +1,14 @@
 // The demo world: who they are, what they know, which jobs exist and where each application ends up.
 // Everything here is synthetic: invented people, invented companies, reserved `.test` addresses.
 
-export const DOMAIN = 'northwind-talent.test';
+/**
+ * The address every demo person gets. SEED_DOMAIN gives a second, independent cast to an API that already holds the first
+ * (their passwords are not known any more, so they cannot be signed in as). Only a reserved `.test` name is accepted:
+ * nothing seeded can then ever be a real, deliverable address.
+ */
+export const DOMAIN = process.env.SEED_DOMAIN ?? 'northwind-talent.test';
+if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*.test$/.test(DOMAIN))
+  throw new Error(`SEED_DOMAIN must be a reserved .test domain (got "${DOMAIN}")`);
 
 /** A recruiting agency (the main workspace), with every role in it. */
 export const AGENCY = { name: 'Northwind Talent Partners', owner: 'olivia.owner', plan: 'TEAM' };

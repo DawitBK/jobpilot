@@ -19,7 +19,9 @@ pnpm seed             # needs the API running; SEED_PASSWORD (12+ characters) is
 The seed signs in as the people it creates and uses only the public API, so every rule holds (validation, row-level
 security, the state machine, the audit chain, the outbox). It is safe to run again: people, memberships, jobs and profile
 entries that exist are left alone and an application that has already moved is not moved again. Nothing is deleted.
-Against an API with sign-in rate limiting on it waits out the limit (a few minutes); on a development machine set
+To fill the workspace someone already owns (a public demo's visitor), sign in as them and pass `SEED_INTO_TOKEN` (their access
+token) and `SEED_INTO_ORG_NAME` (the workspace's name); add `SEED_DOMAIN=<name>.test` when an earlier cast exists whose
+passwords are not known, so the new people are new accounts. Against an API with sign-in rate limiting on it waits out the limit (a few minutes); on a development machine set
 `RATE_LIMIT=off` for the API.
 
 What you get: two agencies (Northwind Talent Partners on the Team plan with all six roles and four candidates; Globex
