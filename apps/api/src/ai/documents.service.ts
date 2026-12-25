@@ -311,7 +311,7 @@ export class DocumentsService {
         'No AI connection is saved for this organization and the server has no default. An administrator can add one in Settings; you can write the document yourself in the meantime.',
       );
     }
-    return this.makeProvider(resolved.connection);
+    return this.makeProvider(resolved.connection, resolved.reach);
   }
 
   private async nextVersion(tx: Tx, applicationId: string, kind: DocumentKind): Promise<number> {

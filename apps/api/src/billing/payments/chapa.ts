@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { outboundFetch } from '../../common/outbound.js';
 import {
   BadWebhookError,
   toMajor,
@@ -22,7 +23,7 @@ export class ChapaProvider implements PaymentProvider {
     private readonly secretKey: string,
     /** Optional: when set, a webhook without a matching signature is refused. Payment is confirmed with Chapa either way. */
     private readonly webhookSecret: string | undefined,
-    private readonly http: HttpFetch = fetch,
+    private readonly http: HttpFetch = outboundFetch,
   ) {}
 
   async createCheckout(request: CheckoutRequest): Promise<CheckoutResult> {

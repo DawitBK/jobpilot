@@ -39,8 +39,11 @@ so that the audit trail proves it was not edited.
   breaks the chain at that row, and the table is append-only (`tenancy.int.test.ts`).
 - **Hard filters win.** A job the candidate cannot take (no visa sponsorship, on-site outside their
   locations) is a SKIP however well the skills match (`domain.test.ts`, `jobs.int.test.ts`).
-- **A feed cannot reach your network.** Feed URLs must be public https; private, loopback and
-  link-local addresses are refused, and redirects are re-checked (`domain.test.ts`).
+- **A feed cannot reach your network.** Feed URLs must be public https; every address a name has is
+  checked, private and reserved ones are refused, and the connection goes to the address that was
+  checked, so a name that changes its answer (DNS rebinding) gains nothing. Each redirect is checked
+  again. Every outside HTTP call in the API goes through this one door, and lint refuses another
+  (`outbound.test.ts`, `eslint.config.mjs`).
 
 ## Stack
 

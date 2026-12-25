@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { outboundFetch } from '../../common/outbound.js';
 import {
   BadWebhookError,
   type CheckoutRequest,
@@ -21,7 +22,7 @@ export class StripeProvider implements PaymentProvider {
   constructor(
     private readonly secretKey: string,
     private readonly webhookSecret: string,
-    private readonly http: HttpFetch = fetch,
+    private readonly http: HttpFetch = outboundFetch,
     private readonly now: () => number = () => Date.now(),
   ) {}
 

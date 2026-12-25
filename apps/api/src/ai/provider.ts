@@ -1,4 +1,5 @@
 import { ProblemException } from '@jobpilot/kit';
+import { outboundFetch, type OutboundFetch, type Reach } from '../common/outbound.js';
 
 export interface AiRequest {
   system: string;
@@ -37,7 +38,7 @@ export interface AiConnection {
 }
 
 /** Builds a provider from a connection; replaced in tests so no suite ever calls out. */
-export type AiProviderFactory = (connection: AiConnection) => AiProvider;
+export type AiProviderFactory = (connection: AiConnection, reach?: Reach) => AiProvider;
 export const AI_PROVIDER_FACTORY = 'JOBPILOT_AI_PROVIDER_FACTORY';
 export const AI_SETTINGS = 'JOBPILOT_AI_SETTINGS';
 
@@ -125,6 +126,8 @@ export function serverConnection(env: AiEnv): AiConnection | null {
   return make.groq() ?? make.openai() ?? make.custom() ?? make.anthropic();
 }
 
+const TIMEOUT_MS = 90_000;
+
 /** Turns an error from any vendor into the same plain answers, so callers and screens never depend on the vendor. */
 function failure(status: number | 'network' | 'timeout', vendor: string): ProblemException {
   if (status === 'network' || status === 'timeout') {
@@ -174,13 +177,13 @@ export class AnthropicProvider implements AiProvider {
   constructor(
     private readonly apiKey: string,
     readonly model: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly http: OutboundFetch = outboundFetch,
   ) {}
 
   async complete(request: AiRequest): Promise<AiResponse> {
     let res: Response;
     try {
-      res = await this.fetchImpl('https://api.anthropic.com/v1/messages', {
+      res = await this.http('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -193,7 +196,7 @@ export class AnthropicProvider implements AiProvider {
           system: request.system,
           messages: [{ role: 'user', content: request.user }],
         }),
-        signal: AbortSignal.timeout(90_000),
+        timeoutMs: TIMEOUT_MS,
       });
     } catch (error) {
       throw failure((error as Error).name === 'TimeoutError' ? 'timeout' : 'network', 'Anthropic');
@@ -226,13 +229,15 @@ export class OpenAiCompatibleProvider implements AiProvider {
     private readonly baseUrl: string,
     private readonly apiKey: string,
     readonly model: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly http: OutboundFetch = outboundFetch,
+    /** A model server the operator set up may be private; an address an organization typed may not. */
+    private readonly reach: Reach = 'public',
   ) {}
 
   async complete(request: AiRequest): Promise<AiResponse> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      res = await this.http(`${this.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
@@ -244,7 +249,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
             { role: 'user', content: request.user },
           ],
         }),
-        signal: AbortSignal.timeout(90_000),
+        timeoutMs: TIMEOUT_MS,
+        reach: this.reach,
       });
     } catch (error) {
       throw failure((error as Error).name === 'TimeoutError' ? 'timeout' : 'network', this.name);
@@ -266,9 +272,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 }
 
-export const buildProvider: AiProviderFactory = (c) => {
+export const buildProvider: AiProviderFactory = (c, reach = 'public') => {
   if (c.vendor === 'anthropic') return new AnthropicProvider(c.apiKey, c.model);
   const base = c.baseUrl ?? DEFAULT_BASE_URLS[c.vendor];
   if (!base) throw new Error(`A base address is required for the ${c.vendor} vendor`);
-  return new OpenAiCompatibleProvider(c.vendor, base, c.apiKey, c.model);
+  return new OpenAiCompatibleProvider(c.vendor, base, c.apiKey, c.model, outboundFetch, reach);
 };

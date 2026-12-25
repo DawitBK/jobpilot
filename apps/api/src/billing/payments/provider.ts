@@ -1,3 +1,4 @@
+import type { OutboundFetch } from '../../common/outbound.js';
 import type { PlanName } from '../plans.js';
 
 export const PROVIDER_IDS = ['stripe', 'chapa', 'telebirr'] as const;
@@ -62,7 +63,7 @@ export interface ProviderInfo {
   reason?: string;
 }
 
-export type HttpFetch = typeof fetch;
+export type HttpFetch = OutboundFetch;
 
 /** Amounts are kept in the smallest unit (cents, santim); providers that take a decimal amount get it from here. */
 export const toMajor = (minor: number): string => (minor / 100).toFixed(2);
