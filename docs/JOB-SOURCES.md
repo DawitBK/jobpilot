@@ -41,6 +41,6 @@ Each source keeps only what you ask: mentions any of some words, leave out title
 
 ## Adding a kind of source
 
-1. Write a connector (`apps/api/src/jobs/connectors/`): `validateConfig(config)` returns a plain-words problem or `null`; `fetch(config, fetcher)` returns raw postings. Use the injected fetcher: it carries the guards.
+1. Write a connector (`apps/api/src/jobs/connectors/`): `validateConfig(config)` returns a plain-words problem or `null`; `fetch(config, fetcher)` returns raw postings. Use the injected fetcher: it carries the guards (lint refuses `fetch` and `node:https` here).
 2. Register it in `connectors/index.ts` and in `SOURCE_TYPES` (`db/schema.ts`, plus a migration for the database check).
 3. Add an entry to `catalog.ts` with its fields, and a real example to `scripts/sources-live-check.mjs`. Do not put a "tested" date on it until the live check has read real jobs.

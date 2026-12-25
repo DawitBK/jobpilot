@@ -66,8 +66,34 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Integration tests (PostgreSQL 18)
-        run: pnpm test:integration
+      # The contract file is kept in the repository, so comparing two versions needs no second build.
+      - name: API contract of the target branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .contract-base
+          sparse-checkout: docs/openapi.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: API contract is up to date and breaks nobody
+        run: |
+          if [ -d .contract-base ]; then
+            pnpm api:check --base .contract-base/docs/openapi.json
+          else
+            pnpm api:check
+          fi
+          rm -rf .contract-base
+
+      # The restore drill needs a pg_dump at least as new as the server; the runner's own is older.
+      - name: PostgreSQL 18 client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+
+      - name: Integration tests (PostgreSQL 18), with the restore drill
+        run: PG_BIN=/usr/lib/postgresql/18/bin pnpm test:integration
 
       - name: End-to-end smoke test (API under the restricted role + web app + PostgreSQL 18)
         run: DATABASE_URL=postgres://jobpilot:jobpilot@localhost:5432/jobpilot_smoke pnpm smoke

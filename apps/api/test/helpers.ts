@@ -8,7 +8,7 @@ import { codeAt, stepOf } from '../src/auth/totp.js';
 import type { PaymentProviders } from '../src/billing/payments/registry.js';
 import { createApp } from '../src/create-app.js';
 import type { JobFeedFetcher } from '../src/jobs/feeds.js';
-import type { AiConnection, AiProvider, AiRequest } from '../src/ai/provider.js';
+import type { AiConnection, AiProvider, AiProviderFactory, AiRequest } from '../src/ai/provider.js';
 import type { Mailer, MailMessage } from '../src/outbox/mailer.js';
 import { SourceScheduler } from '../src/jobs/sources.scheduler.js';
 import { OutboxDispatcher } from '../src/outbox/outbox.dispatcher.js';
@@ -91,11 +91,19 @@ export interface Session {
 }
 
 export async function startContext(
-  options: { paymentProviders?: PaymentProviders } = {},
+  options: {
+    paymentProviders?: PaymentProviders;
+    aiProviderFactory?: AiProviderFactory;
+    /** Another database than the suite's own (the restore drill). */
+    databases?: { owner: string; runtime: string };
+  } = {},
 ): Promise<TestContext> {
   const ai = new FakeAi();
+  const ownerUrl = options.databases?.owner ?? process.env['MIGRATION_DATABASE_URL'];
+  const runtimeUrl = options.databases?.runtime ?? process.env['DATABASE_URL'];
   const env = parseEnv(envSchema, {
     ...process.env,
+    DATABASE_URL: runtimeUrl,
     NODE_ENV: 'test',
     JWT_SECRET: 'test-secret-test-secret-test-secret-123456',
     OUTBOX_POLL_MS: '0',
@@ -122,13 +130,13 @@ export async function startContext(
   const app = await createApp(env, {
     fetcher,
     mailer,
-    aiProviderFactory: ai.factory,
+    aiProviderFactory: options.aiProviderFactory ?? ai.factory,
     ...(options.paymentProviders ? { paymentProviders: options.paymentProviders } : {}),
   });
   return {
     app,
-    owner: new pg.Pool({ connectionString: process.env['MIGRATION_DATABASE_URL'], max: 2 }),
-    runtime: new pg.Pool({ connectionString: process.env['DATABASE_URL'], max: 2 }),
+    owner: new pg.Pool({ connectionString: ownerUrl, max: 2 }),
+    runtime: new pg.Pool({ connectionString: runtimeUrl, max: 2 }),
     fetcher,
     mailer,
     ai,

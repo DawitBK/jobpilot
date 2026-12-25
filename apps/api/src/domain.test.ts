@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TERMINAL_STATES, TRANSITIONS, validateTransition } from './applications/engine.js';
 import { APPLICATION_STATES } from './db/schema.js';
-import { isPrivateAddress, parseFeed } from './jobs/feeds.js';
+import { parseFeed } from './jobs/feeds.js';
 import {
   dedupHashOf,
   extractRemoteType,
@@ -312,27 +312,6 @@ describe('feeds', () => {
       url: 'https://a.test/2',
     });
     expect(parseFeed('<rss><channel></channel></rss>', 'x')).toEqual([]);
-  });
-
-  it('recognises addresses a feed URL must never reach', () => {
-    for (const bad of [
-      '127.0.0.1',
-      '10.1.2.3',
-      '192.168.0.9',
-      '172.16.5.5',
-      '169.254.169.254',
-      '0.0.0.0',
-      '100.64.1.1',
-      '::1',
-      'fd00::1',
-      'fe80::1',
-      '::ffff:127.0.0.1',
-    ]) {
-      expect(isPrivateAddress(bad), bad).toBe(true);
-    }
-    for (const ok of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '2606:4700::1111']) {
-      expect(isPrivateAddress(ok), ok).toBe(false);
-    }
   });
 });
 

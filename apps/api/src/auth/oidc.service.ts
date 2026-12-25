@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
+// The key set is fetched through outboundFetch (customFetch below).
+// eslint-disable-next-line no-restricted-imports
+import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
 import { AUTH_CONFIG, type AuthConfig } from '../common/auth.js';
 import { serviceUnavailable, unauthorized } from '../common/errors.js';
+import { outboundFetch, type OutboundInit } from '../common/outbound.js';
 import { ProblemException } from '@jobpilot/kit';
 import { AuthService } from './auth.service.js';
 import type { OidcExchange, TokenPair } from './auth.contract.js';
@@ -29,6 +32,10 @@ const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-lo
 
 const TIMEOUT_MS = 10_000;
 const DISCOVERY_TTL_MS = 10 * 60_000;
+
+/** The operator chose the provider, so it may be private (OIDC_INTERNAL_URL is a plain http address inside the deployment). */
+const ask = (url: string, init: OutboundInit = {}) =>
+  outboundFetch(url, { timeoutMs: TIMEOUT_MS, ...init, reach: 'configured' });
 
 /** A discovery document is usable when it names the addresses the sign-in flow needs. */
 function isDiscovery(value: unknown): value is Discovery {
@@ -93,9 +100,7 @@ export class OidcService {
     const issuer = oidc.issuer.replace(/\/+$/, '');
     let body: unknown;
     try {
-      const res = await fetch(`${this.server(issuer)}/.well-known/openid-configuration`, {
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const res = await ask(`${this.server(issuer)}/.well-known/openid-configuration`);
       if (!res.ok) throw new Error(`discovery answered ${res.status}`);
       body = await res.json();
     } catch {
@@ -131,7 +136,7 @@ export class OidcService {
     if (!oidc) throw unauthorized('Single sign-on is not configured');
     const d = await this.discovery();
 
-    const tokenRes = await fetch(this.server(d.token_endpoint), {
+    const tokenRes = await ask(this.server(d.token_endpoint), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -142,7 +147,6 @@ export class OidcService {
         client_secret: oidc.clientSecret,
         code_verifier: input.codeVerifier,
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!tokenRes.ok) throw unauthorized('The identity provider refused the sign-in');
     const tokens = (await tokenRes.json()) as { id_token?: string; access_token?: string };
@@ -162,9 +166,8 @@ export class OidcService {
       throw unauthorized('The identity token is not valid');
     }
 
-    const infoRes = await fetch(this.server(d.userinfo_endpoint), {
+    const infoRes = await ask(this.server(d.userinfo_endpoint), {
       headers: { authorization: `Bearer ${tokens.access_token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!infoRes.ok) throw unauthorized('The identity provider did not return the profile');
     const info = (await infoRes.json()) as {
@@ -213,6 +216,7 @@ export class OidcService {
       );
     this.jwks ??= createRemoteJWKSet(new URL(this.server(d.jwks_uri)), {
       timeoutDuration: TIMEOUT_MS,
+      [customFetch]: ask,
     });
     let subject: string;
     try {

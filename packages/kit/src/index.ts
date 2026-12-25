@@ -2,6 +2,7 @@ export * from './env.js';
 export * from './health.js';
 export * from './logger.js';
 export * from './openapi.js';
+export * from './openapi-diff.js';
 export * from './pagination.js';
 export * from './problem.js';
 export * from './rate-limit.js';
