@@ -6,3 +6,4 @@ apps/api/drizzle
 LICENSE
 .next
 next-env.d.ts
+docs/openapi.json

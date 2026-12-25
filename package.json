@@ -23,7 +23,9 @@
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "seed": "node scripts/seed.mjs",
     "dev": "node scripts/dev.mjs",
-    "db:dev": "node scripts/dev-db.mjs"
+    "db:dev": "node scripts/dev-db.mjs",
+    "api:contract": "node scripts/api-contract.mjs write",
+    "api:check": "node scripts/api-contract.mjs check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
