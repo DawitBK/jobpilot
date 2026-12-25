@@ -45,10 +45,18 @@ WEB_URL=http://127.0.0.1:3031 API_URL=http://127.0.0.1:3000 pnpm test:e2e   # re
 - **Outbox**: `outbox_events` rows are handled by the dispatcher inside the API (`SKIP LOCKED`, several instances are
   safe). A failing event retries after 5 s, 20 s, 80 s, 5 min and then stays `FAILED` with `last_error`. Look at them with
   `select event_type, attempts, last_error from outbox_events where status <> 'DISPATCHED'`.
-- **Plans** are limits only: no payment provider is connected, so changing a plan takes effect at once and charges nothing.
+- **Plans**: without a payment provider's keys, changing a plan takes effect at once and charges nothing. With `STRIPE_SECRET_KEY`
+  and `STRIPE_WEBHOOK_SECRET`, or `CHAPA_SECRET_KEY`, a bigger plan has to be bought (`APP_URL` is then required) and changes only when
+  the provider confirms the payment. Point the provider's webhook at `<API>/api/v1/billing/webhooks/stripe` (events
+  `checkout.session.completed` and `checkout.session.async_payment_succeeded`) or `.../webhooks/chapa`. When a webhook is lost, the
+  owner's "Check now" on the billing page asks the provider again. **Neither provider has been tried in its sandbox or live yet**,
+  and a paid plan does not expire by itself ([scorecard](enterprise-bar.md)).
 - **Secrets**: losing `SECRETS_KEY` makes stored two-step secrets and stored AI keys unreadable (people then sign in with
   a recovery code and set it up again). Back the key up separately from the database.
-- **AI**: without a key, AI writing answers 503 "not set up" and people write documents themselves.
+- **AI**: without a key, AI writing answers 503 "not set up" and people write documents themselves. When the provider fails, the
+  answer's `code` says how and nothing is saved: `ai-unreachable`, `ai-busy`, `ai-key-rejected`, `ai-provider-error`,
+  `ai-bad-response`, `ai-refused` or `ai-cut-off` (choose a model with more room). `node scripts/ai-live-check.mjs` runs a real
+  generation for a made-up person; it costs a few model calls.
 - **Password recovery and change.** `POST /auth/forgot-password` mails a one-time link (valid one hour, only its hash is stored,
   three per address per hour, the same answer for every address); `POST /auth/reset-password` sets the password, ends every
   session and lifts a sign-in lock; `POST /me/password` changes your own (current password required, every session ends).

@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  ParseUUIDPipe,
   Post,
   type RawBodyRequest,
   Req,
@@ -48,6 +49,14 @@ export class PaymentsController {
   @Get('orders')
   orders(@CurrentUser() p: Principal) {
     return this.payments.orders(p);
+  }
+
+  /** Asks the provider now whether a pending payment went through, instead of waiting for its webhook. */
+  @RequirePermission('billing:manage')
+  @Post('orders/:id/check')
+  @HttpCode(200)
+  check(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.check(p, id);
   }
 
   /**

@@ -282,6 +282,7 @@ export interface PlanSpec {
   name: 'FREE' | 'PRO' | 'TEAM' | 'ENTERPRISE';
   label: string;
   priceUsdPerMonth: number | null;
+  priceEtbPerMonth: number | null;
   limits: Record<QuotaLine['resource'], number | null>;
 }
 export interface Billing {
@@ -289,6 +290,27 @@ export interface Billing {
   quotas: QuotaLine[];
   plans: PlanSpec[];
   payment: { connected: boolean; note: string };
+}
+export interface PaymentProviders {
+  connected: boolean;
+  providers: {
+    id: string;
+    label: string;
+    currency: 'USD' | 'ETB';
+    available: boolean;
+    reason?: string;
+  }[];
+}
+export interface PaymentOrder {
+  id: string;
+  plan: PlanSpec['name'];
+  provider: string;
+  amountMinor: number;
+  currency: string;
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED';
+  failure: string | null;
+  createdAt: string;
+  paidAt: string | null;
 }
 
 export interface MfaStatus {

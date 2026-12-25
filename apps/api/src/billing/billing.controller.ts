@@ -23,6 +23,7 @@ export const planSpecSchema = z.object({
   name: z.enum(PLAN_NAMES),
   label: z.string(),
   priceUsdPerMonth: z.number().nullable(),
+  priceEtbPerMonth: z.number().nullable(),
   limits: z.object({
     members: z.number().int().nullable(),
     sources: z.number().int().nullable(),
@@ -34,7 +35,7 @@ export const billingSchema = z.object({
   plan: z.enum(PLAN_NAMES),
   quotas: z.array(quotaLineSchema),
   plans: z.array(planSpecSchema),
-  /** No payment provider is connected: a plan change takes effect at once and nothing is charged. */
+  /** Without a payment provider a plan change takes effect at once and nothing is charged; with one, a bigger plan is bought. */
   payment: z.object({ connected: z.boolean(), note: z.string() }),
 });
 
