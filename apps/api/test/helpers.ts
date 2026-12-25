@@ -8,7 +8,7 @@ import { codeAt, stepOf } from '../src/auth/totp.js';
 import type { PaymentProviders } from '../src/billing/payments/registry.js';
 import { createApp } from '../src/create-app.js';
 import type { JobFeedFetcher } from '../src/jobs/feeds.js';
-import type { AiConnection, AiProvider, AiRequest } from '../src/ai/provider.js';
+import type { AiConnection, AiProvider, AiProviderFactory, AiRequest } from '../src/ai/provider.js';
 import type { Mailer, MailMessage } from '../src/outbox/mailer.js';
 import { SourceScheduler } from '../src/jobs/sources.scheduler.js';
 import { OutboxDispatcher } from '../src/outbox/outbox.dispatcher.js';
@@ -91,7 +91,7 @@ export interface Session {
 }
 
 export async function startContext(
-  options: { paymentProviders?: PaymentProviders } = {},
+  options: { paymentProviders?: PaymentProviders; aiProviderFactory?: AiProviderFactory } = {},
 ): Promise<TestContext> {
   const ai = new FakeAi();
   const env = parseEnv(envSchema, {
@@ -122,7 +122,7 @@ export async function startContext(
   const app = await createApp(env, {
     fetcher,
     mailer,
-    aiProviderFactory: ai.factory,
+    aiProviderFactory: options.aiProviderFactory ?? ai.factory,
     ...(options.paymentProviders ? { paymentProviders: options.paymentProviders } : {}),
   });
   return {

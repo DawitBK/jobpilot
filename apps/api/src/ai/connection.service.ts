@@ -214,7 +214,8 @@ export class AiConnectionService {
     const answer = await provider.complete({
       system: 'Reply with the single word OK.',
       user: 'Ping',
-      maxTokens: 64,
+      // Models that think first spend this budget on it: with 64 a working connection could look cut off.
+      maxTokens: 1024,
     });
     return {
       ok: true,
