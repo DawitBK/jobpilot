@@ -36,6 +36,7 @@ the seed password. `new.user@northwind-talent.test` has nothing: the empty state
 ```sh
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test
 MIGRATION_DATABASE_URL=... DATABASE_URL=... pnpm test:integration   # database named *_test
+pnpm api:check                                                       # docs/openapi.json is what the code says (pnpm build first)
 pnpm smoke                                                           # the built API and web app, end to end (CI runs it)
 WEB_URL=http://127.0.0.1:3031 API_URL=http://127.0.0.1:3000 pnpm test:e2e   # real browser, against a running seeded stack
 ```
@@ -65,3 +66,39 @@ WEB_URL=http://127.0.0.1:3031 API_URL=http://127.0.0.1:3000 pnpm test:e2e   # re
   can be sent, so recovery needs mail in production: set `SMTP_URL`, `MAIL_FROM` and `APP_URL`.
 - **Mail in development and CI**: set `MAIL_OUTBOX_DIR=<folder>` and every email becomes a text file there (refused when
   `NODE_ENV=production`). The browser journeys read the recovery link from it. Email verification at registration is not built.
+
+## Back up and restore
+
+A backup is one file from `pg_dump`. Row-level security applies to the owner role too, so an ordinary owner cannot read every
+row: `pg_dump` then stops with an error instead of saving a part. Give the backup a role of its own, once, as a superuser:
+
+```sql
+create role jobpilot_backup login bypassrls password '...';
+grant pg_read_all_data to jobpilot_backup;
+```
+
+```sh
+# Back up (pg_dump must be at least as new as the server).
+pg_dump --format=custom --no-owner --file=jobpilot.dump "$BACKUP_DATABASE_URL"
+
+# Restore into a NEW, empty database, as the role that will own it. The role jobpilot_app must exist on that server.
+createdb --maintenance-db="$OWNER_URL_OF_THE_POSTGRES_DATABASE" jobpilot_restored
+pg_restore --no-owner --exit-on-error --single-transaction --dbname="$OWNER_URL_OF_THE_NEW_DATABASE" jobpilot.dump
+```
+
+Then point `DATABASE_URL` and `MIGRATION_DATABASE_URL` at the new database and start the API.
+
+- **The file holds everybody's data, unprotected by row-level security.** Encrypt it, and keep it apart from the server.
+- **`SECRETS_KEY` is not in it.** Without the key, two-step sign-in secrets and stored AI keys in the copy cannot be read. Keep the
+  key in another safe place. Changing `JWT_SECRET` ends every short-lived access token, nothing more.
+- Practise it: `apps/api/test/backup-restore.int.test.ts` runs exactly these commands with roles that are not superusers, and
+  checks every row, policy, grant, trigger and constraint, that people can sign in, that one organization still sees nothing of
+  another (through the API and in SQL), and that the audit chain still verifies. CI runs it on every pull request; on your own
+  machine it is skipped when `pg_dump` is missing or older than the server (`PG_BIN` names the folder to use).
+- Not covered: a schedule, a place to keep the files, and point-in-time recovery. They depend on where the database runs.
+
+## The API contract
+
+`docs/openapi.json` is the published contract. After changing a route or a schema run `pnpm build && pnpm api:contract` and commit
+the file. A pull request that would break an existing client fails in CI; when the break is meant, write it down in
+[api-breaking-changes.md](api-breaking-changes.md).

@@ -91,11 +91,19 @@ export interface Session {
 }
 
 export async function startContext(
-  options: { paymentProviders?: PaymentProviders; aiProviderFactory?: AiProviderFactory } = {},
+  options: {
+    paymentProviders?: PaymentProviders;
+    aiProviderFactory?: AiProviderFactory;
+    /** Another database than the suite's own (the restore drill). */
+    databases?: { owner: string; runtime: string };
+  } = {},
 ): Promise<TestContext> {
   const ai = new FakeAi();
+  const ownerUrl = options.databases?.owner ?? process.env['MIGRATION_DATABASE_URL'];
+  const runtimeUrl = options.databases?.runtime ?? process.env['DATABASE_URL'];
   const env = parseEnv(envSchema, {
     ...process.env,
+    DATABASE_URL: runtimeUrl,
     NODE_ENV: 'test',
     JWT_SECRET: 'test-secret-test-secret-test-secret-123456',
     OUTBOX_POLL_MS: '0',
@@ -127,8 +135,8 @@ export async function startContext(
   });
   return {
     app,
-    owner: new pg.Pool({ connectionString: process.env['MIGRATION_DATABASE_URL'], max: 2 }),
-    runtime: new pg.Pool({ connectionString: process.env['DATABASE_URL'], max: 2 }),
+    owner: new pg.Pool({ connectionString: ownerUrl, max: 2 }),
+    runtime: new pg.Pool({ connectionString: runtimeUrl, max: 2 }),
     fetcher,
     mailer,
     ai,
