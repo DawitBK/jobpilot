@@ -27,9 +27,11 @@ export function statusTone(status: string): Tone {
     case 'ACCEPTED':
     case 'APPROVED':
     case 'READY_TO_APPLY':
+    case 'PAID':
       return 'good';
     case 'SKIP':
     case 'ERROR':
+    case 'FAILED':
     case 'REJECTED':
     case 'WITHDRAWN':
     case 'NO_RESPONSE':
@@ -38,6 +40,7 @@ export function statusTone(status: string): Tone {
     case 'REMOVED':
       return 'bad';
     case 'MAYBE':
+    case 'PENDING':
     case 'NEEDS_HUMAN_REVIEW':
       return 'warn';
     case 'SCREENING':

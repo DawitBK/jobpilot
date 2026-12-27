@@ -1,7 +1,11 @@
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import { XMLParser } from 'fast-xml-parser';
 import { ProblemException } from '@jobpilot/kit';
+import {
+  outboundFetch,
+  ResponseTooLargeError,
+  TooManyRedirectsError,
+  type OutboundFetch,
+} from '../common/outbound.js';
 import type { RawPosting } from './normalize.js';
 
 export const JOB_FEED_FETCHER = 'JOB_FEED_FETCHER';
@@ -25,79 +29,27 @@ const TIMEOUT_MS = 20_000;
 /** Who we are to the sites we read: honest, and with a way to reach the operator. */
 export const USER_AGENT = 'JobPilot/1.0 (job search tool; reads public job postings)';
 
-/** True for any address that must never be reached from a user-supplied URL (SSRF). */
-export function isPrivateAddress(address: string): boolean {
-  if (address.includes(':')) {
-    const a = address.toLowerCase();
-    return (
-      a === '::1' ||
-      a === '::' ||
-      a.startsWith('fc') ||
-      a.startsWith('fd') ||
-      a.startsWith('fe80') ||
-      a.startsWith('::ffff:127.') ||
-      a.startsWith('::ffff:10.') ||
-      a.startsWith('::ffff:192.168.') ||
-      /^::ffff:172\.(1[6-9]|2\d|3[01])\./.test(a)
-    );
-  }
-  const [a, b] = address.split('.').map(Number) as [number, number];
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    a >= 224
-  );
-}
-
-/** Refuse anything but a public https URL: no credentials, no IP literals in private ranges, no internal names. */
-export async function assertPublicHttpsUrl(raw: string): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new ProblemException(422, 'invalid-url', 'Not a valid URL', raw);
-  }
-  if (url.protocol !== 'https:') {
-    throw new ProblemException(422, 'url-not-https', 'Only https feeds are allowed', url.protocol);
-  }
-  if (url.username || url.password) {
-    throw new ProblemException(422, 'url-has-credentials', 'The URL must not carry credentials');
-  }
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  const addresses = isIP(host)
-    ? [host]
-    : (await lookup(host, { all: true }).catch(() => [])).map((r) => r.address);
-  if (addresses.length === 0) {
-    throw new ProblemException(422, 'host-unresolvable', 'The host does not resolve', host);
-  }
-  if (addresses.some(isPrivateAddress)) {
-    throw new ProblemException(
-      422,
-      'host-not-public',
-      'The host is not a public address',
-      'Feeds on private networks cannot be read',
-    );
-  }
-  return url;
-}
-
 /** The connection failed (as opposed to the site answering with an error): worth trying once more. */
 class NetworkError extends Error {}
 
+const hostOf = (raw: string): string => URL.parse(raw)?.hostname ?? raw;
+
 const reason = (e: unknown): string => {
-  const cause = (e as { cause?: { code?: string; message?: string } }).cause;
-  if (cause?.code === 'ENOTFOUND') return 'that address does not exist';
+  const { code, cause } = e as { code?: string; cause?: { code?: string } };
   if ((e as Error).name === 'TimeoutError') return 'it took too long to answer';
-  return cause?.code ?? cause?.message ?? (e as Error).message;
+  return code ?? cause?.code ?? (e as Error).message;
 };
 
-/** Real network access, with the guards: public https only, a size cap, a timeout, redirects re-checked, one retry if the connection drops. */
+/** Refused by a guard, not a dropped connection: asking again would get the same answer. */
+const isRefusal = (e: unknown): boolean =>
+  e instanceof ProblemException ||
+  e instanceof ResponseTooLargeError ||
+  e instanceof TooManyRedirectsError;
+
+/** Real network access through the guarded door (common/outbound.ts), with a size cap, a timeout, and one retry if the connection drops. */
 export class HttpJobFeedFetcher implements JobFeedFetcher {
+  constructor(private readonly http: OutboundFetch = outboundFetch) {}
+
   async fetchText(raw: string, init: FetchInit = {}): Promise<string> {
     try {
       return await this.once(raw, init);
@@ -114,44 +66,35 @@ export class HttpJobFeedFetcher implements JobFeedFetcher {
   }
 
   private async once(raw: string, init: FetchInit): Promise<string> {
-    let url = await assertPublicHttpsUrl(raw);
-    const limit = Math.min(init.maxBytes ?? MAX_BYTES, MAX_BYTES_CEILING);
-    for (let hop = 0; hop < 4; hop += 1) {
-      let res: Response;
-      try {
-        res = await fetch(url, {
-          method: init.method ?? 'GET',
-          body: init.body,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: {
-            accept:
-              'application/rss+xml, application/atom+xml, application/json, application/xml, text/xml, text/html;q=0.8, */*;q=0.5',
-            'user-agent': USER_AGENT,
-            ...(init.body ? { 'content-type': 'application/json' } : {}),
-            ...init.headers,
-          },
-        });
-      } catch (e) {
-        throw new NetworkError(`${url.hostname} could not be reached: ${reason(e)}`);
-      }
-      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-        url = await assertPublicHttpsUrl(new URL(res.headers.get('location')!, url).toString());
-        continue;
-      }
-      if (!res.ok) throw new Error(`${url.hostname} answered ${res.status}`);
-      const length = Number(res.headers.get('content-length') ?? 0);
-      if (length > limit) throw new Error('The response is too large');
-      let text: string;
-      try {
-        text = await res.text();
-      } catch (e) {
-        throw new NetworkError(`${url.hostname} dropped the connection: ${reason(e)}`);
-      }
-      if (text.length > limit) throw new Error('The response is too large');
-      return text;
+    let res: Response;
+    try {
+      res = await this.http(raw, {
+        method: init.method ?? 'GET',
+        body: init.body,
+        timeoutMs: TIMEOUT_MS,
+        maxBytes: Math.min(init.maxBytes ?? MAX_BYTES, MAX_BYTES_CEILING),
+        headers: {
+          accept:
+            'application/rss+xml, application/atom+xml, application/json, application/xml, text/xml, text/html;q=0.8, */*;q=0.5',
+          'user-agent': USER_AGENT,
+          ...(init.body ? { 'content-type': 'application/json' } : {}),
+          ...init.headers,
+        },
+      });
+    } catch (e) {
+      if (isRefusal(e)) throw e;
+      throw new NetworkError(`${hostOf(raw)} could not be reached: ${reason(e)}`);
     }
-    throw new Error('Too many redirects');
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`${hostOf(raw)} answered ${res.status}`);
+    }
+    try {
+      return await res.text();
+    } catch (e) {
+      if (isRefusal(e)) throw e;
+      throw new NetworkError(`${hostOf(raw)} dropped the connection: ${reason(e)}`);
+    }
   }
 }
 

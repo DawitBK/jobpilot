@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ProblemException, unprocessable } from '@jobpilot/kit';
+import { notFound, ProblemException, unprocessable } from '@jobpilot/kit';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { enqueue, recordAudit } from '../../common/audit.js';
 import type { Principal } from '../../common/auth.js';
@@ -9,7 +9,7 @@ import { TenantDb } from '../../db/tenant.js';
 import { PLANS, PLAN_NAMES, type PlanName } from '../plans.js';
 import { planOf } from '../quota.js';
 import { PaymentProviders } from './registry.js';
-import { BadWebhookError, type ProviderInfo } from './provider.js';
+import { BadWebhookError, type PaymentProvider, type ProviderInfo } from './provider.js';
 
 export const PAYMENT_PROVIDERS = 'JOBPILOT_PAYMENT_PROVIDERS';
 export const PAYMENT_OPTIONS = 'JOBPILOT_PAYMENT_OPTIONS';
@@ -153,6 +153,40 @@ export class PaymentsService {
   }
 
   /**
+   * The buyer asks whether their payment went through: the same question to the provider as after a webhook, for when that webhook
+   * is late or never came. Only the provider's answer counts, so asking can never make an unpaid order paid.
+   */
+  async check(p: Principal, orderId: string): Promise<OrderDto> {
+    const read = () =>
+      this.tenant.inTenant(p, async (tx) => {
+        const [row] = await tx.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
+        if (!row) throw notFound('No such payment in this workspace');
+        return row;
+      });
+    const order = await read();
+    if (order.status !== 'PENDING') return toDto(order);
+    const provider = this.providers.get(order.provider);
+    if (!provider) {
+      throw unprocessable(
+        'provider-unavailable',
+        'That way of paying is not available on this server any more',
+      );
+    }
+    try {
+      await this.settle(provider, order);
+    } catch (e) {
+      this.log.warn(`checking ${order.id} failed: ${(e as Error).message.slice(0, 300)}`);
+      throw new ProblemException(
+        502,
+        'provider-failed',
+        'The payment provider did not answer',
+        'Try again in a moment. If you paid, the plan changes as soon as the provider confirms it.',
+      );
+    }
+    return toDto(await read());
+  }
+
+  /**
    * A provider tells us (by webhook) that an order was paid. The webhook is never believed on its own: its signature is
    * checked, it only NAMES an order, and the provider is then asked directly whether that order was paid, for how much.
    * Safe to receive any number of times: only a PENDING order is ever completed.
@@ -183,7 +217,14 @@ export class PaymentsService {
       return row;
     });
     if (!order || order.provider !== provider.id || order.status !== 'PENDING') return 'ignored';
+    return this.settle(provider, order);
+  }
 
+  /** Asks the provider about a pending order and, when it was paid in full, completes it: the one place a plan is paid for. */
+  private async settle(
+    provider: PaymentProvider,
+    order: PaymentOrderRow,
+  ): Promise<'ignored' | 'paid' | 'pending' | 'refused'> {
     const verification = await provider.verify(order.id, order.providerReference);
     if (!verification.paid) return 'pending';
 

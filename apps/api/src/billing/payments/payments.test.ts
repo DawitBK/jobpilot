@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { OutboundFetch } from '../../common/outbound.js';
 import { ChapaProvider } from './chapa.js';
 import { BadWebhookError, toMajor, toMinor, type CheckoutRequest } from './provider.js';
 import { PaymentProviders } from './registry.js';
@@ -27,7 +28,7 @@ function fakeHttp(answer: unknown, status = 200) {
   const http = (async (url: string, init: RequestInit = {}) => {
     calls.push({ url: String(url), init });
     return new Response(JSON.stringify(answer), { status });
-  }) as unknown as typeof fetch;
+  }) as unknown as OutboundFetch;
   return { http, calls };
 }
 
@@ -43,7 +44,7 @@ describe('amounts', () => {
 describe('Stripe', () => {
   const secret = 'whsec_test_secret';
   const now = 1_800_000_000_000;
-  const stripe = (http?: typeof fetch) => new StripeProvider('sk_test_x', secret, http, () => now);
+  const stripe = (http?: OutboundFetch) => new StripeProvider('sk_test_x', secret, http, () => now);
   const signed = (body: string, t = now / 1000) =>
     `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
   const event = (type: string, ref: string | null = ORDER) =>
@@ -117,7 +118,7 @@ describe('Stripe', () => {
 
 describe('Chapa', () => {
   const birr = { ...request, amountMinor: 250000, currency: 'ETB' };
-  const chapa = (http?: typeof fetch, webhookSecret?: string) =>
+  const chapa = (http?: OutboundFetch, webhookSecret?: string) =>
     new ChapaProvider('CHASECK_x', webhookSecret, http);
 
   it('creates a checkout in birr with our order as the reference', async () => {

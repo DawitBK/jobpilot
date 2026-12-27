@@ -23,6 +23,18 @@ import { policySettingsSchema } from './policy/policy.js';
 import { aiConnectionInputSchema, aiConnectionViewSchema } from './ai/connection.service.js';
 import * as job from './jobs/jobs.contract.js';
 
+const paymentOrderSchema = z.object({
+  id: z.uuid(),
+  plan: z.enum(PLAN_NAMES),
+  provider: z.string(),
+  amountMinor: z.number().int(),
+  currency: z.string(),
+  status: z.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED']),
+  failure: z.string().nullable(),
+  createdAt: z.string(),
+  paidAt: z.string().nullable(),
+});
+
 type Access = 'public' | 'signed-in' | string;
 
 const idParams = z.object({ id: z.uuid() });
@@ -624,21 +636,18 @@ export function openApiDocument(): Record<string, unknown> {
       id: 'paymentOrders',
       summary: 'The latest payment attempts of this workspace',
       tag: 'billing',
-      ok: ok(
-        z.array(
-          z.object({
-            id: z.uuid(),
-            plan: z.enum(PLAN_NAMES),
-            provider: z.string(),
-            amountMinor: z.number().int(),
-            currency: z.string(),
-            status: z.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED']),
-            failure: z.string().nullable(),
-            createdAt: z.string(),
-            paidAt: z.string().nullable(),
-          }),
-        ),
-      ),
+      ok: ok(z.array(paymentOrderSchema)),
+    },
+    {
+      access: 'billing:manage',
+      method: 'post',
+      path: '/billing/orders/{id}/check',
+      id: 'checkPayment',
+      summary:
+        'Ask the payment provider now whether a pending payment went through (its webhook may be late); the plan changes only if it did',
+      tag: 'billing',
+      params: idParams,
+      ok: ok(paymentOrderSchema),
     },
     {
       access: 'public',

@@ -14,10 +14,10 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordAudit } from '../common/audit.js';
 import { CurrentUser, RequirePermission, type Principal } from '../common/auth.js';
+import { assertPublicHttpsUrl, type Reach } from '../common/outbound.js';
 import type { Tx } from '../db/db.module.js';
 import { organizationSecrets } from '../db/schema.js';
 import { TenantDb } from '../db/tenant.js';
-import { assertPublicHttpsUrl } from '../jobs/feeds.js';
 import { SecretsStore } from '../secrets/secrets.module.js';
 import {
   AI_PROVIDER_FACTORY,
@@ -61,6 +61,8 @@ export type AiConnectionView = z.output<typeof aiConnectionViewSchema>;
 export interface Resolved {
   connection: AiConnection;
   source: 'organization' | 'server';
+  /** What the address may point at: only the operator's own choice may be private (see outbound.ts). */
+  reach: Reach;
 }
 
 /** Which model connection an organization uses: its own when it stored one, otherwise the server's, otherwise none. */
@@ -85,8 +87,16 @@ export class AiConnectionService {
         'It was made with a key this server no longer has. Save the connection again in Settings.',
       );
     }
-    if (stored) return { connection: JSON.parse(stored) as AiConnection, source: 'organization' };
-    return this.settings.server ? { connection: this.settings.server, source: 'server' } : null;
+    if (stored) {
+      return {
+        connection: JSON.parse(stored) as AiConnection,
+        source: 'organization',
+        reach: this.settings.allowPrivateBaseUrls ? 'configured' : 'public',
+      };
+    }
+    return this.settings.server
+      ? { connection: this.settings.server, source: 'server', reach: 'configured' }
+      : null;
   }
 
   private view(r: Resolved | null, hint: string | null): AiConnectionView {
@@ -127,7 +137,7 @@ export class AiConnectionService {
     const baseUrl =
       input.vendor === 'anthropic' ? undefined : (input.baseUrl ?? DEFAULT_BASE_URLS[input.vendor]);
     if (input.baseUrl && input.vendor !== 'anthropic' && !this.settings.allowPrivateBaseUrls) {
-      // A shared server must not be made to call into its own network on someone's say-so.
+      // A shared server must not be made to call into its own network on someone's say-so. The request itself is checked again.
       try {
         await assertPublicHttpsUrl(input.baseUrl);
       } catch (error) {
@@ -199,12 +209,13 @@ export class AiConnectionService {
         'Save a connection first.',
       );
     }
-    const provider = this.makeProvider(resolved.connection);
+    const provider = this.makeProvider(resolved.connection, resolved.reach);
     const started = Date.now();
     const answer = await provider.complete({
       system: 'Reply with the single word OK.',
       user: 'Ping',
-      maxTokens: 64,
+      // Models that think first spend this budget on it: with 64 a working connection could look cut off.
+      maxTokens: 1024,
     });
     return {
       ok: true,

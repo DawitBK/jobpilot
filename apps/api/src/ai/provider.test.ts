@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { OutboundFetch } from '../common/outbound.js';
 import {
   AnthropicProvider,
   OpenAiCompatibleProvider,
@@ -15,7 +16,7 @@ function fakeFetch(status: number, body: unknown) {
       status,
       headers: { 'content-type': 'application/json' },
     });
-  }) as unknown as typeof fetch;
+  }) as unknown as OutboundFetch;
   return { impl, calls };
 }
 const ask = { system: 'sys', user: 'hello', maxTokens: 100 };
@@ -68,8 +69,9 @@ describe('one door, any vendor', () => {
 
   it('gives the same plain answers whichever vendor failed', async () => {
     for (const make of [
-      (f: typeof fetch) => new OpenAiCompatibleProvider('openai', 'https://x.test/v1', 'k', 'm', f),
-      (f: typeof fetch) => new AnthropicProvider('k', 'm', f),
+      (f: OutboundFetch) =>
+        new OpenAiCompatibleProvider('openai', 'https://x.test/v1', 'k', 'm', f),
+      (f: OutboundFetch) => new AnthropicProvider('k', 'm', f),
     ]) {
       await expect(make(fakeFetch(401, {}).impl).complete(ask)).rejects.toMatchObject({
         status: 502,
@@ -87,7 +89,7 @@ describe('one door, any vendor', () => {
       ).rejects.toMatchObject({ status: 502 });
       const offline = (async () => {
         throw new TypeError('fetch failed');
-      }) as unknown as typeof fetch;
+      }) as unknown as OutboundFetch;
       await expect(make(offline).complete(ask)).rejects.toMatchObject({ status: 502 });
     }
   });

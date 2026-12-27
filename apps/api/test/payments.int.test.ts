@@ -28,6 +28,7 @@ class FakeProvider implements PaymentProvider {
   readonly checkouts: CheckoutRequest[] = [];
   readonly paid = new Map<string, { amountMinor: number; currency: string }>();
   failCheckout = false;
+  failVerify = false;
 
   async createCheckout(request: CheckoutRequest): Promise<CheckoutResult> {
     if (this.failCheckout) throw new Error('the provider is down');
@@ -43,6 +44,7 @@ class FakeProvider implements PaymentProvider {
     return body.reference ? { reference: body.reference } : null;
   }
   async verify(reference: string): Promise<PaymentVerification> {
+    if (this.failVerify) throw new Error('the provider is down');
     const p = this.paid.get(reference);
     return p ? { paid: true, ...p } : { paid: false, amountMinor: null, currency: null };
   }
@@ -214,5 +216,44 @@ describe('paying for a plan', () => {
     }
     expect((await orderRows(s.organizationId)).rows[0].status).toBe('FAILED');
     expect(await plan(s)).toBe('FREE');
+  });
+
+  it('lets the buyer ask when the webhook never came, and believes only the provider', async () => {
+    const s = await signUp(ctx, 'Impatient');
+    const { orderId } = (await checkout(s, { plan: 'PRO', provider: 'stripe' })).body;
+    const check = (who: Session, id = orderId) =>
+      ctx.http().post(`/api/v1/billing/orders/${id}/check`).set(who.auth);
+
+    const early = await check(s);
+    expect(early.status).toBe(200);
+    expect(early.body).toMatchObject({ id: orderId, status: 'PENDING' });
+    expect(await plan(s)).toBe('FREE');
+
+    fake.failVerify = true;
+    try {
+      const down = await check(s);
+      expect(down.status).toBe(502);
+      expect(down.body.code).toBe('provider-failed');
+    } finally {
+      fake.failVerify = false;
+    }
+
+    // Nobody else can ask about it: not another workspace, not a member who does not manage billing.
+    expect((await check(await signUp(ctx, 'Nosy'))).status).toBe(404);
+    const boss = await signUp(ctx, 'Other Owner');
+    const member = await joinAs(ctx, boss, await signUp(ctx, 'Colleague'), 'HIRING_MANAGER');
+    expect((await check(member)).status).toBe(403);
+    expect((await check(s, 'not-an-id')).status).toBe(400);
+
+    fake.paid.set(orderId, { amountMinor: 1900, currency: 'USD' });
+    const [first, second] = await Promise.all([check(s), check(s)]);
+    expect([first.body.status, second.body.status]).toEqual(['PAID', 'PAID']);
+    expect(await plan(s)).toBe('PRO');
+    await webhook(orderId); // the late webhook changes nothing more
+    const audit = await ctx.owner.query(
+      `select count(*)::int as n from audit_logs where organization_id = $1 and action = 'billing.plan_paid'`,
+      [s.organizationId],
+    );
+    expect(audit.rows[0].n).toBe(1);
   });
 });
