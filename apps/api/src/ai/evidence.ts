@@ -315,6 +315,23 @@ const MONTH_NUMBER: Record<string, number> = {
 const MONTH_YEAR =
   /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?,?\s+((?:19|20)\d{2})\b/gi;
 
+/** What a person can be said to hold. Each has to stand in the education part of the record (or in a description), in one of these words. */
+const DEGREES: [RegExp, RegExp][] = [
+  [/\b(?:ph\.?\s?d|doctorate|doctoral degree)\b/i, /\b(?:ph\.?\s?d|doctor\w*)\b/i],
+  [
+    /\b(?:master'?s|m\.?sc|mba|master of \w+)\b/i,
+    /\b(?:master\w*|m\.?sc|m\.?a|mba|m\.?eng|m\.?tech)\b/i,
+  ],
+  [
+    /\b(?:bachelor'?s|b\.?sc|bachelor of \w+)\b/i,
+    /\b(?:bachelor\w*|b\.?sc|b\.?a|b\.?eng|b\.?tech)\b/i,
+  ],
+];
+
+/** Things a number in front of them counts: "led 5 engineers", "a team of six". One digit is as easy to invent as five. */
+const COUNTED =
+  'people|persons?|engineers?|developers?|designers?|analysts?|members|direct reports|reports|teams?|users|customers|clients|companies|projects|products|services|apps|applications|systems|countries|offices|branches|awards?|certifications?|patents?|publications?|months?|weeks?|days?|hours?';
+
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const mentions = (text: string, term: string) =>
   new RegExp(`(?<![\\w.])${esc(term)}(?![\\w])`, 'i').test(text);
@@ -338,10 +355,22 @@ export function checkableParts(text: string, vocabulary: string[]) {
   ]
     .filter((m) => !/^(\d+(?:\.\d+)?)\s*\+?\s*(years?|yrs?)$/i.test(m[0].trim()))
     .map((m) => m[0].trim().replace(/,+$/, ''))
-    .filter((n) => /\d{2,}|[%kKmM]/.test(n))
+    .filter((n) => /\d{2,}|\d\s*(?:%|k\b|m\b)/i.test(n))
     // A year ("2021") is a date: it is checked as one, below, against the dates the record holds.
     .filter((n) => !/^(19|20)\d{2}$/.test(n))
     .filter((n) => !years.some((y) => n.startsWith(String(y))));
+  const words = Object.keys(NUMBER_WORDS).join('|');
+  const counts = [
+    ...text.matchAll(
+      new RegExp(
+        String.raw`(?<![\w.,-])(\d|${words})[\s-]+(?:[a-z]+[\s-]+)?(?:${COUNTED})\b|\b(?:team|group|staff|crew) of (\d+|${words})\b`,
+        'gi',
+      ),
+    ),
+  ].map((m) => {
+    const said = (m[1] ?? m[2])!.toLowerCase();
+    return { label: m[0].trim(), value: NUMBER_WORDS[said] ?? Number(said) };
+  });
   const monthYears = [...text.matchAll(MONTH_YEAR)].map((m) => ({
     label: `${m[1]} ${m[2]}`,
     key: `${m[2]}-${String(MONTH_NUMBER[m[1]!.slice(0, 3).toLowerCase()]).padStart(2, '0')}`,
@@ -372,9 +401,26 @@ export function checkableParts(text: string, vocabulary: string[]) {
   // A sentence-initial single capitalised word is just a capital letter, not a name.
   const properNames = names.filter((name) => {
     if (name.includes(' ')) return true;
-    return sentences.some((s) => !s.trimStart().startsWith(name) && s.includes(name));
+    return sentences.some(
+      (s) =>
+        (!s.trimStart().startsWith(name) && s.includes(name)) ||
+        // "Initech hired me" opens with a name after all.
+        new RegExp(
+          String.raw`^\s*${esc(name)}\s+(?:hired|employed|promoted|awarded|named|chose|selected|certified|recogni[sz]ed|trusted|taught|sponsored)\b`,
+        ).test(s),
+    );
   });
-  return { terms, years, numbers, monthYears, bareYears, names: [...new Set(properNames)] };
+  const degrees = DEGREES.filter(([said]) => said.test(text));
+  return {
+    terms,
+    years,
+    numbers,
+    counts,
+    degrees,
+    monthYears,
+    bareYears,
+    names: [...new Set(properNames)],
+  };
 }
 
 /**
@@ -391,6 +437,19 @@ function claimsPastWith(text: string, name: string): boolean {
     'i',
   ).test(body);
 }
+
+/** Dates are compared as dates. Left in, "2021-03-01" would back any claim with a 20, a 21 or a 3 in it. */
+const withoutDates = (text: string) => text.replace(/\b(?:19|20)\d{2}(?:-\d{2}){0,2}\b/g, ' ');
+
+/** "6 years" of a skill does not back "a team of six". */
+const withoutYears = (text: string) =>
+  withoutDates(text).replace(/\b[a-z\d.]+\s*\+?[\s-]*years?\b/gi, ' ');
+
+const numbersSaid = (text: string) =>
+  new Set([
+    ...[...text.matchAll(/(?<![\w.,])\d+(?![\w%]|[.,]\d)/g)].map((m) => Number(m[0])),
+    ...(text.toLowerCase().match(/[a-z]+/g) ?? []).flatMap((w) => NUMBER_WORDS[w] ?? []),
+  ]);
 
 export function verifyClaims(
   claims: Claim[],
@@ -442,9 +501,23 @@ export function verifyClaims(
       if (where.length === 0) missing.push(year);
     }
     for (const number of parts.numbers) {
-      const where = facts.filter((f) => f.text.includes(number)).map((f) => f.id);
+      // The whole number: "20 projects" is not backed by "2021", nor "12" by "12k".
+      const whole = new RegExp(String.raw`(?<![\w.,])${esc(number)}(?![\w%]|[.,]\d)`, 'i');
+      const where = facts.filter((f) => whole.test(withoutDates(f.text))).map((f) => f.id);
       where.forEach((id) => evidence.add(id));
       if (where.length === 0) missing.push(number);
+    }
+    for (const count of parts.counts) {
+      const where = facts
+        .filter((f) => numbersSaid(withoutYears(f.text)).has(count.value))
+        .map((f) => f.id);
+      where.forEach((id) => evidence.add(id));
+      if (where.length === 0) missing.push(count.label);
+    }
+    for (const [said, held] of parts.degrees) {
+      const where = facts.filter((f) => f.kind !== 'skill' && held.test(f.text)).map((f) => f.id);
+      where.forEach((id) => evidence.add(id));
+      if (where.length === 0) missing.push(said.exec(claim.text)![0]);
     }
     for (const years of parts.years) {
       // "N years" is checked against the skill it is about, or the whole career when no skill is named.
@@ -491,6 +564,8 @@ export function verifyClaims(
       parts.terms.length +
       parts.names.length +
       parts.numbers.length +
+      parts.counts.length +
+      parts.degrees.length +
       parts.years.length +
       parts.monthYears.length +
       parts.bareYears.length;
