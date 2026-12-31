@@ -101,6 +101,34 @@ describe('checking a statement against the record', () => {
     expect(c.verdict).toBe('UNSUPPORTED');
   });
 
+  it('a number has to be there whole: part of a date or of a longer number does not back it', () => {
+    expect(verify('Delivered 20 projects.').detail).toContain('20');
+    expect(verify('Closed 21 incidents.').verdict).toBe('UNSUPPORTED');
+    expect(verify('Handled 12 requests at a time.').verdict).toBe('UNSUPPORTED');
+  });
+
+  it('checks small counts and counts in words too', () => {
+    expect(verify('Led 5 engineers.').detail).toContain('5 engineers');
+    expect(verify('Led a team of six.').detail).toContain('team of six');
+    expect(verify('Mentored three junior developers.').verdict).toBe('UNSUPPORTED');
+    const led: CandidateRecord = { ...ana, summary: 'Leads a team of 5 people.' };
+    expect(
+      verifyClaims([{ text: 'Led five engineers.', citedFactIds: [] }], buildFacts(led), led)[0]!
+        .verdict,
+    ).toBe('SUPPORTED');
+  });
+
+  it('refuses a degree the record does not hold', () => {
+    expect(verify("Holds a master's degree in computer science.").verdict).toBe('UNSUPPORTED');
+    expect(verify('Earned a doctorate.').verdict).toBe('UNSUPPORTED');
+    expect(verify("Holds a bachelor's degree in computer science.").verdict).toBe('SUPPORTED');
+  });
+
+  it('refuses an employer that opens the sentence', () => {
+    expect(verify('Initech hired me to rebuild its billing.').detail).toContain('Initech');
+    expect(verify('Delivered the tracking API on time.').verdict).not.toBe('UNSUPPORTED');
+  });
+
   it('tallies verdicts', () => {
     const checked = verifyClaims(
       [
