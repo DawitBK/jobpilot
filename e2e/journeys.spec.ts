@@ -467,7 +467,9 @@ test.describe('saving something', () => {
     const dialog = page.getByRole('dialog', { name: 'Add a job posting' });
     await dialog.getByLabel('Company').fill('Acme');
     await dialog.getByLabel('Job title').fill('Platform Engineer');
-    await dialog.getByLabel('Description').fill('Docker and PostgreSQL every day.');
+    await dialog
+      .getByLabel('Description', { exact: true })
+      .fill('Docker and PostgreSQL every day.');
     await dialog.getByRole('button', { name: 'Add job' }).click();
     const message = page.getByTestId('toaster');
     await expect(message).toContainText('Added: Platform Engineer at Acme');
