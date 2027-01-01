@@ -303,15 +303,25 @@ export const matchSchema = z.object({
   jobId: z.uuid(),
   jobTitle: z.string(),
   companyName: z.string(),
+  location: z.string().nullable(),
+  remoteType: z.enum(REMOTE_TYPES),
+  postedAt: z.iso.datetime(),
+  applicationUrl: z.string().nullable().describe("The source's own link to the posting"),
+  sourceName: z.string().nullable(),
   candidateProfileId: z.uuid(),
   overallScore: z.number(),
   technicalScore: z.number(),
+  roleScore: z
+    .number()
+    .nullable()
+    .describe('How near the title is to the roles they are after; null when none are known'),
   locationScore: z.number(),
   salaryScore: z.number(),
   seniorityScore: z.number(),
   missingSkills: z.array(z.string()),
   strongEvidence: z.array(z.string()),
   hardFilters: z.array(z.string()),
+  reasons: z.array(z.string()).describe('Why, in sentences built from the profile and the posting'),
   recommendation: z.enum(RECOMMENDATIONS),
   scoringVersion: z.string(),
 });

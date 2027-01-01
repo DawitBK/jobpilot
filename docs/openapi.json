@@ -9767,6 +9767,38 @@
              "companyName": {
               "type": "string"
              },
+             "location": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "remoteType": {
+              "type": "string",
+              "enum": [
+               "REMOTE",
+               "HYBRID",
+               "ONSITE"
+              ]
+             },
+             "postedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+             },
+             "applicationUrl": {
+              "description": "The source's own link to the posting",
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "sourceName": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
              "candidateProfileId": {
               "type": "string",
               "format": "uuid",
@@ -9777,6 +9809,13 @@
              },
              "technicalScore": {
               "type": "number"
+             },
+             "roleScore": {
+              "description": "How near the title is to the roles they are after; null when none are known",
+              "type": [
+               "number",
+               "null"
+              ]
              },
              "locationScore": {
               "type": "number"
@@ -9805,6 +9844,13 @@
                "type": "string"
               }
              },
+             "reasons": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              },
+              "description": "Why, in sentences built from the profile and the posting"
+             },
              "recommendation": {
               "type": "string",
               "enum": [
@@ -9822,15 +9868,22 @@
              "jobId",
              "jobTitle",
              "companyName",
+             "location",
+             "remoteType",
+             "postedAt",
+             "applicationUrl",
+             "sourceName",
              "candidateProfileId",
              "overallScore",
              "technicalScore",
+             "roleScore",
              "locationScore",
              "salaryScore",
              "seniorityScore",
              "missingSkills",
              "strongEvidence",
              "hardFilters",
+             "reasons",
              "recommendation",
              "scoringVersion"
             ],

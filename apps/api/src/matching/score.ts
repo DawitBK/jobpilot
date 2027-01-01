@@ -1,9 +1,11 @@
+import { remoteLimit, roleFit, skillsNamedIn, yearsAsked } from './read-job.js';
+
 /**
  * The rules-based matching engine: a pure function, so every score is reproducible and testable.
  * Hard filters decide first and nothing downstream (a later AI layer included) can override them.
  */
 
-export const SCORING_VERSION = 'rules-1';
+export const SCORING_VERSION = 'rules-2';
 
 export type WorkAuth =
   'CITIZEN' | 'PERMANENT_RESIDENT' | 'VISA_HOLDER' | 'NEEDS_SPONSORSHIP' | 'OTHER';
@@ -13,6 +15,8 @@ export type Seniority = 'ENTRY' | 'MID' | 'SENIOR' | 'STAFF' | 'PRINCIPAL';
 
 export interface CandidateFacts {
   skills: string[];
+  /** The work they are after: their target roles, or else what they have been called so far. Empty means unknown. */
+  roles: string[];
   /** Whole years of professional experience, worked out from the career history. */
   yearsExperience: number;
   remotePref: RemotePref;
@@ -25,12 +29,16 @@ export interface CandidateFacts {
 
 export interface JobFacts {
   title: string;
+  /** The posting's own text; empty when there is none. */
+  description: string;
   location: string | null;
   remoteType: RemoteType;
   requiredSkills: string[];
   preferredSkills: string[];
   salaryMin: number | null;
   salaryMax: number | null;
+  /** Null when the posting does not say. */
+  salaryCurrency: string | null;
   seniority: Seniority | null;
   visaSponsorship: boolean | null;
 }
@@ -38,12 +46,16 @@ export interface JobFacts {
 export interface MatchResult {
   overallScore: number;
   technicalScore: number;
+  /** How close the job's title is to the work they are after; null when that is not known. */
+  roleScore: number | null;
   locationScore: number;
   salaryScore: number;
   seniorityScore: number;
   missingSkills: string[];
   strongEvidence: string[];
   hardFilters: string[];
+  /** Why the score is what it is, in sentences built only from the profile and the posting. */
+  reasons: string[];
   recommendation: 'APPLY' | 'MAYBE' | 'SKIP';
 }
 
@@ -120,17 +132,41 @@ export function scoreJob(c: CandidateFacts, job: JobFacts): MatchResult {
   else if (prefShare !== null) technical = 100 * prefShare;
   else technical = 50; // the job names no skills, so there is nothing to say either way
 
+  // The list of known technologies is short; the person's own skills are also looked for in the posting's words.
+  const named = skillsNamedIn(`${job.title}\n${job.description}`, c.skills).map(normalizeSkill);
+  if (job.description.length >= 200 && c.skills.length > 0) {
+    const breadth = Math.min(1, new Set(named).size / 6);
+    technical =
+      reqShare === null && prefShare === null
+        ? 20 + 70 * breadth
+        : 0.7 * technical + 0.3 * 100 * breadth;
+  }
+
   const missingSkills = required.filter((s) => !have.has(s));
-  const strongEvidence = [...required, ...preferred].filter((s) => have.has(s)).slice(0, 10);
+  const strongEvidence = [
+    ...new Set([...[...required, ...preferred].filter((s) => have.has(s)), ...named]),
+  ].slice(0, 10);
+  const reasons: string[] = [];
+
+  const fit = roleFit(c.roles, job.title);
+  if (fit) reasons.push(fit.reason);
 
   const sitsAtLocation = locationMatches(job, c);
   let location = ARRANGEMENT[c.remotePref][job.remoteType];
   if (job.remoteType !== 'REMOTE' && !sitsAtLocation) {
     location = Math.min(location, c.relocationOk ? 60 : 20);
   }
+  const limit = job.remoteType === 'REMOTE' ? remoteLimit(job, c.targetLocations) : null;
+  if (limit) {
+    location = Math.min(location, c.relocationOk ? 30 : 10);
+    reasons.push(`Remote, but only from: ${limit}`);
+  }
 
   let salary = 70; // a missing figure on either side is neutral
-  if (job.salaryMax !== null && c.salaryMin !== null) {
+  const comparable = job.salaryCurrency === null || job.salaryCurrency === 'USD';
+  if (!comparable && (job.salaryMin !== null || job.salaryMax !== null))
+    reasons.push(`Pay is in ${job.salaryCurrency}, so it is not compared with yours`);
+  if (comparable && job.salaryMax !== null && c.salaryMin !== null) {
     if (job.salaryMax < c.salaryMin) salary = 0;
     else if (job.salaryMin !== null && job.salaryMin >= c.salaryMin) salary = 100;
     else if (job.salaryMin !== null && job.salaryMax > job.salaryMin) {
@@ -142,6 +178,15 @@ export function scoreJob(c: CandidateFacts, job: JobFacts): MatchResult {
   if (job.seniority) {
     const gap = Math.abs(LEVEL[job.seniority] - levelForYears(c.yearsExperience));
     seniority = gap === 0 ? 100 : gap === 1 ? 70 : gap === 2 ? 35 : 0;
+  }
+  const asked = yearsAsked(job.description);
+  if (asked !== null) {
+    const short = asked - c.yearsExperience;
+    const byYears = short <= 0 ? 100 : short <= 2 ? 60 : 25;
+    seniority = job.seniority ? Math.min(seniority, byYears) : byYears;
+    reasons.push(
+      `Asks for ${asked} ${asked === 1 ? 'year' : 'years'} of experience; your history adds up to ${c.yearsExperience}`,
+    );
   }
 
   // Hard filters: a posting the candidate cannot take is a SKIP whatever else it scores.
@@ -156,7 +201,10 @@ export function scoreJob(c: CandidateFacts, job: JobFacts): MatchResult {
     hardFilters.push('onsite-but-remote-only');
   }
 
-  const overall = technical * 0.45 + location * 0.2 + seniority * 0.2 + salary * 0.15;
+  // Without roles to compare with, the other four parts carry the whole score.
+  const overall = fit
+    ? technical * 0.35 + fit.score * 0.3 + location * 0.15 + seniority * 0.12 + salary * 0.08
+    : technical * 0.45 + location * 0.2 + seniority * 0.2 + salary * 0.15;
   const overallScore = round2(clamp(overall));
   const recommendation =
     hardFilters.length > 0
@@ -169,12 +217,14 @@ export function scoreJob(c: CandidateFacts, job: JobFacts): MatchResult {
   return {
     overallScore,
     technicalScore: round2(clamp(technical)),
+    roleScore: fit ? round2(clamp(fit.score)) : null,
     locationScore: round2(clamp(location)),
     salaryScore: round2(clamp(salary)),
     seniorityScore: round2(clamp(seniority)),
     missingSkills,
     strongEvidence,
     hardFilters,
+    reasons,
     recommendation,
   };
 }

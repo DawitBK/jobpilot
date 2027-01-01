@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MatchBreakdown } from '@/components/match-card';
 import { Empty, PageHeader, Pager, num } from '@/components/ui';
+import { label, timeAgo } from '@/lib/format';
 import { api, apiOrNull, qs, requireMe } from '@/lib/server-api';
 import type { Match, Page, Profile } from '@/lib/types';
 import { Rescore } from './rescore';
@@ -34,7 +35,7 @@ export default async function MatchesPage({
     <>
       <PageHeader
         title="Matches"
-        subtitle="Every job scored against your profile, best first. The parts of each score are shown."
+        subtitle="Every open job scored against your profile, best first; of equal ones, the newer first."
         actions={
           me.permissions.includes('candidates:write') ? (
             <Rescore candidateProfileId={profile?.id} />
@@ -78,6 +79,23 @@ export default async function MatchesPage({
                   {m.jobTitle}
                 </Link>
                 <span className="text-sm text-muted"> · {m.companyName}</span>
+                <div className="mt-0.5 text-xs text-muted">
+                  {label(m.remoteType)}
+                  {m.location ? ` · ${m.location}` : ''} · posted {timeAgo(m.postedAt)}
+                  {m.applicationUrl ? (
+                    <>
+                      {' · '}
+                      <a
+                        className="text-brand hover:underline"
+                        href={m.applicationUrl}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        {m.sourceName ? `Open on ${m.sourceName}` : 'Open the posting'}
+                      </a>
+                    </>
+                  ) : null}
+                </div>
               </div>
               <MatchBreakdown match={m} />
             </li>

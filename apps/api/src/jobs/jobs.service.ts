@@ -1,6 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, ProblemException, toPage, unprocessable } from '@jobpilot/kit';
-import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  lt,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { assertWithinQuota } from '../billing/quota.js';
 import { enqueue, recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
@@ -71,6 +84,15 @@ const URL_IN_TEXT = /https:\/\/[^\s<>"')\]]+/gi;
 /** The wait after a failed read: the source's own interval, doubled for each failure in a row, at most a day. */
 export const retryAfterMinutes = (pollMinutes: number, failures: number): number =>
   Math.min(pollMinutes * 2 ** Math.min(failures, 10), BACKOFF_CAP_MINUTES);
+
+/**
+ * Matches are listed by score, less a point for every three days since the posting, up to ten: of two equal jobs the
+ * newer comes first, and age alone never puts a poor match above a good one. The saved score itself has no age in it.
+ */
+const BY_SCORE_AND_AGE = sql`${jobMatches.overallScore} - least(greatest(extract(epoch from now() - ${jobs.postedAt}) / 259200, 0), 10)`;
+
+/** A source's jobs close when it no longer lists them and they are this old: open feeds only show what is open. */
+const STALE_DAYS = 45;
 
 const SORT = {
   postedAt: jobs.postedAt,
@@ -543,6 +565,21 @@ export class JobsService {
         discarded: stored.discarded,
         matched: stored.matched,
       };
+      // Jobs the source has stopped listing, once old enough, are no longer offered. An empty read closes nothing.
+      if (kept.length > 0) {
+        const listed = stored.jobs.map((j) => j.hash);
+        await tx
+          .update(jobs)
+          .set({ status: 'EXPIRED', version: sql`${jobs.version} + 1` })
+          .where(
+            and(
+              eq(jobs.sourceId, id),
+              eq(jobs.status, 'ACTIVE'),
+              lt(jobs.postedAt, sql`now() - make_interval(days => ${STALE_DAYS})`),
+              listed.length > 0 ? notInArray(jobs.dedupHash, listed) : undefined,
+            ),
+          );
+      }
       const message = `${result.created} new, ${result.duplicates} already known${
         result.filtered ? `, ${result.filtered} filtered out` : ''
       }${result.discarded ? `, ${result.discarded} discarded` : ''}`;
@@ -601,7 +638,8 @@ export class JobsService {
     const seen: { raw: RawPosting; row: JobRow | null; hash: string }[] = [];
     for (const raw of postings) {
       const job = raw.title?.trim() && raw.company?.trim() ? normalizePosting(raw) : null;
-      if (sourceId) {
+      const keepRaw = async () => {
+        if (!sourceId) return;
         await tx.insert(rawJobs).values({
           organizationId,
           sourceId,
@@ -610,8 +648,9 @@ export class JobsService {
           status: job ? 'PROCESSED' : 'DISCARDED',
           processedAt: sql`now()`,
         });
-      }
+      };
       if (!job) {
+        await keepRaw();
         out.discarded += 1;
         continue;
       }
@@ -641,6 +680,8 @@ export class JobsService {
         .onConflictDoNothing({ target: [jobs.organizationId, jobs.dedupHash] })
         .returning();
       if (row) {
+        // Kept as it first arrived. A source read every hour would otherwise store its whole feed again each time.
+        await keepRaw();
         createdJobs.push(row);
         out.created += 1;
       } else {
@@ -858,22 +899,37 @@ export class JobsService {
       if (query.recommendation) where.push(eq(jobMatches.recommendation, query.recommendation));
       if (query.minScore !== undefined)
         where.push(gte(jobMatches.overallScore, String(query.minScore)));
+      // Looking for work: only jobs that are still open. Asking about one job answers whatever its state.
+      if (!query.jobId) where.push(eq(jobs.status, 'ACTIVE'));
       const [rows, totals] = await Promise.all([
         tx
-          .select({ m: jobMatches, title: jobs.title, companyName: companies.name })
+          .select({
+            m: jobMatches,
+            title: jobs.title,
+            companyName: companies.name,
+            location: jobs.location,
+            remoteType: jobs.remoteType,
+            postedAt: jobs.postedAt,
+            applicationUrl: jobs.applicationUrl,
+            sourceName: jobSources.name,
+          })
           .from(jobMatches)
           .innerJoin(jobs, eq(jobs.id, jobMatches.jobId))
           .innerJoin(companies, eq(companies.id, jobs.companyId))
+          .leftJoin(jobSources, eq(jobSources.id, jobs.sourceId))
           .where(and(...where))
-          .orderBy(desc(jobMatches.overallScore), asc(jobMatches.id))
+          .orderBy(desc(BY_SCORE_AND_AGE), asc(jobMatches.id))
           .limit(query.limit)
           .offset(query.offset),
         tx
           .select({ total: count() })
           .from(jobMatches)
+          .innerJoin(jobs, eq(jobs.id, jobMatches.jobId))
           .where(and(...where)),
       ]);
-      const items: MatchDto[] = rows.map(({ m, title, companyName }) => ({
+      const items: MatchDto[] = rows.map(({ m, title, companyName, postedAt, ...job }) => ({
+        ...job,
+        postedAt: postedAt.toISOString(),
         id: m.id,
         jobId: m.jobId,
         jobTitle: title,
@@ -881,12 +937,14 @@ export class JobsService {
         candidateProfileId: m.candidateProfileId,
         overallScore: Number(m.overallScore),
         technicalScore: Number(m.technicalScore),
+        roleScore: m.roleScore === null ? null : Number(m.roleScore),
         locationScore: Number(m.locationScore),
         salaryScore: Number(m.salaryScore),
         seniorityScore: Number(m.seniorityScore),
         missingSkills: m.missingSkills,
         strongEvidence: m.strongEvidence,
         hardFilters: m.hardFilters,
+        reasons: m.reasons,
         recommendation: m.recommendation,
         scoringVersion: m.scoringVersion,
       }));
