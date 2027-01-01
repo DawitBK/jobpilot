@@ -3,6 +3,7 @@ import { label } from '@/lib/format';
 import type { Match } from '@/lib/types';
 
 const PARTS: [keyof Match, string][] = [
+  ['roleScore', 'Role'],
   ['technicalScore', 'Skills'],
   ['locationScore', 'Location'],
   ['seniorityScore', 'Level'],
@@ -23,8 +24,8 @@ export function MatchBreakdown({ match }: { match: Match }) {
           <strong>Ruled out:</strong> {match.hardFilters.join('; ')}
         </div>
       ) : null}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        {PARTS.map(([key, text]) => (
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-5">
+        {PARTS.filter(([key]) => match[key] !== null).map(([key, text]) => (
           <div key={key}>
             <dt className="text-xs text-muted">{text}</dt>
             <dd>
@@ -39,9 +40,16 @@ export function MatchBreakdown({ match }: { match: Match }) {
           </div>
         ))}
       </dl>
+      {match.reasons.length > 0 ? (
+        <ul className="list-disc space-y-0.5 pl-5 text-sm text-muted">
+          {match.reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      ) : null}
       {match.strongEvidence.length > 0 ? (
         <p className="text-sm">
-          <span className="font-medium text-good">Strong: </span>
+          <span className="font-medium text-good">Your skills it names: </span>
           {match.strongEvidence.join(', ')}
         </p>
       ) : null}

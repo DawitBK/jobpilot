@@ -24,6 +24,7 @@ import {
 
 const candidate = (over: Partial<CandidateFacts> = {}): CandidateFacts => ({
   skills: ['TypeScript', 'Node.js', 'PostgreSQL'],
+  roles: [],
   yearsExperience: 6,
   remotePref: 'FLEXIBLE',
   relocationOk: false,
@@ -35,12 +36,14 @@ const candidate = (over: Partial<CandidateFacts> = {}): CandidateFacts => ({
 });
 const job = (over: Partial<JobFacts> = {}): JobFacts => ({
   title: 'Backend Engineer',
+  description: '',
   location: null,
   remoteType: 'REMOTE',
   requiredSkills: ['typescript', 'node', 'postgres'],
   preferredSkills: [],
   salaryMin: 100_000,
   salaryMax: 120_000,
+  salaryCurrency: null,
   seniority: 'SENIOR',
   visaSponsorship: null,
   ...over,

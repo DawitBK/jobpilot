@@ -572,6 +572,8 @@ export const jobMatches = pgTable(
       .references(() => jobs.id),
     overallScore: numeric('overall_score', { precision: 5, scale: 2 }).notNull(),
     technicalScore: numeric('technical_score', { precision: 5, scale: 2 }).notNull(),
+    /** Null when the profile names no roles to compare the title with (and on scores from before rules-2). */
+    roleScore: numeric('role_score', { precision: 5, scale: 2 }),
     locationScore: numeric('location_score', { precision: 5, scale: 2 }).notNull(),
     salaryScore: numeric('salary_score', { precision: 5, scale: 2 }).notNull(),
     seniorityScore: numeric('seniority_score', { precision: 5, scale: 2 }).notNull(),
@@ -584,6 +586,10 @@ export const jobMatches = pgTable(
       .notNull()
       .default(sql`'{}'`),
     hardFilters: text('hard_filters')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    reasons: text('reasons')
       .array()
       .notNull()
       .default(sql`'{}'`),

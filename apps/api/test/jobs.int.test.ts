@@ -260,6 +260,42 @@ describe('matching', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('weighs the kind of work, says why, and lists the newer of two equal jobs first', async () => {
+    const s = await signUp(ctx);
+    const me = await myProfile(ctx, s);
+    await ctx
+      .http()
+      .patch(`/api/v1/candidates/${me.id}`)
+      .set(s.auth)
+      .send({ version: me.version, targetRoles: ['Backend Engineer'] });
+    await addSkills(ctx, s, me.id, ['TypeScript']);
+    const old = await makeJob(ctx, s, { title: 'Backend Engineer', location: 'A' });
+    const fresh = await makeJob(ctx, s, { title: 'Backend Engineer', location: 'B' });
+    const other = await makeJob(ctx, s, {
+      title: 'Sales Manager',
+      requiredSkills: [],
+      applicationUrl: 'https://example.test/jobs/9',
+    });
+    await ctx.owner.query(`update jobs set posted_at = now() - interval '12 days' where id = $1`, [
+      old.id,
+    ]);
+    const items = (await ctx.http().get('/api/v1/matches?limit=50').set(s.auth)).body.items;
+    const ids = items.map((m: { jobId: string }) => m.jobId);
+    expect(ids).toEqual([fresh.id, old.id, other.id]);
+    expect(items[0]).toMatchObject({
+      roleScore: 100,
+      reasons: ['The title fits a role you are after: Backend Engineer'],
+      scoringVersion: 'rules-2',
+    });
+    expect(items[0].overallScore).toBe(items[1].overallScore); // age orders, it does not change the score
+    expect(items[2]).toMatchObject({
+      roleScore: 0,
+      recommendation: 'SKIP',
+      applicationUrl: 'https://example.test/jobs/9',
+      sourceName: null,
+    });
+  });
+
   it('applies the hard filters whatever the skills say', async () => {
     const s = await signUp(ctx);
     const me = await myProfile(ctx, s);
@@ -374,7 +410,21 @@ describe('job sources', () => {
       `select count(*)::int as n from raw_jobs where source_id = $1`,
       [source.body.id],
     );
-    expect(raws.rows[0].n).toBe(4); // every fetch is kept as it arrived
+    expect(raws.rows[0].n).toBe(2); // each posting is kept as it first arrived, not once per read
+
+    // A job the source no longer lists closes once it is old; a recent one stays, and so does one still listed.
+    await ctx.owner.query(
+      `update jobs set posted_at = now() - interval '60 days' where source_id = $1`,
+      [source.body.id],
+    );
+    const still = jobs.find((j: { id: string }) => j.id !== fe.id);
+    ctx.fetcher.feeds.set(url, RSS(item(`${still.title} at ${still.companyName}`)));
+    expect(
+      (await ctx.http().post(`/api/v1/sources/${source.body.id}/run`).set(s.auth)).status,
+    ).toBe(200);
+    const open = (await ctx.http().get('/api/v1/jobs?status=ACTIVE').set(s.auth)).body.items;
+    expect(open.map((j: { id: string }) => j.id)).toEqual([still.id]);
+    expect((await ctx.http().get(`/api/v1/jobs/${fe.id}`).set(s.auth)).body.status).toBe('EXPIRED');
   });
 
   it('reads a Greenhouse board', async () => {

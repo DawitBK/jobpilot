@@ -25,15 +25,27 @@ import {
 
 export const jobFacts = (j: JobRow): JobFacts => ({
   title: j.title,
+  description: j.description,
   location: j.location,
   remoteType: j.remoteType,
   requiredSkills: j.requiredSkills,
   preferredSkills: j.preferredSkills,
   salaryMin: j.salaryMin,
   salaryMax: j.salaryMax,
+  salaryCurrency: j.salaryCurrency,
   seniority: j.seniority,
   visaSponsorship: j.visaSponsorship,
 });
+
+/** What a person is after: the roles they named, or else their own titles, the latest first. */
+export function rolesOf(
+  profile: Pick<CandidateProfileRow, 'targetRoles' | 'headline'>,
+  experience: { title: string; startDate: string }[],
+): string[] {
+  if (profile.targetRoles.length > 0) return profile.targetRoles;
+  const held = [...experience].sort((a, b) => b.startDate.localeCompare(a.startDate));
+  return [...(profile.headline ? [profile.headline] : []), ...held.slice(0, 3).map((e) => e.title)];
+}
 
 const n2 = (n: number) => n.toFixed(2);
 
@@ -70,6 +82,10 @@ export class MatchingService {
       profile,
       facts: {
         skills: skills.filter((s) => s.candidateProfileId === profile.id).map((s) => s.skillName),
+        roles: rolesOf(
+          profile,
+          experience.filter((e) => e.candidateProfileId === profile.id),
+        ),
         yearsExperience: yearsOfExperience(
           experience.filter((e) => e.candidateProfileId === profile.id),
         ),
@@ -151,12 +167,14 @@ export class MatchingService {
       jobId,
       overallScore: n2(r.overallScore),
       technicalScore: n2(r.technicalScore),
+      roleScore: r.roleScore === null ? null : n2(r.roleScore),
       locationScore: n2(r.locationScore),
       salaryScore: n2(r.salaryScore),
       seniorityScore: n2(r.seniorityScore),
       missingSkills: r.missingSkills,
       strongEvidence: r.strongEvidence,
       hardFilters: r.hardFilters,
+      reasons: r.reasons,
       recommendation: r.recommendation,
       scoringVersion: SCORING_VERSION,
     };

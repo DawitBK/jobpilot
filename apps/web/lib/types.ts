@@ -205,15 +205,22 @@ export interface Match {
   jobId: string;
   jobTitle: string;
   companyName: string;
+  location: string | null;
+  remoteType: 'REMOTE' | 'HYBRID' | 'ONSITE';
+  postedAt: string;
+  applicationUrl: string | null;
+  sourceName: string | null;
   candidateProfileId: string;
   overallScore: number;
   technicalScore: number;
+  roleScore: number | null;
   locationScore: number;
   salaryScore: number;
   seniorityScore: number;
   missingSkills: string[];
   strongEvidence: string[];
   hardFilters: string[];
+  reasons: string[];
   recommendation: 'APPLY' | 'MAYBE' | 'SKIP';
   scoringVersion: string;
 }
