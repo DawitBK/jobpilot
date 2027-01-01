@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { Field, Modal, useMutation } from '@/components/form';
 import { Badge, Notice, statusTone } from '@/components/ui';
 import { call } from '@/lib/client-api';
-import { formatDateTime } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
 import type { ImportResult, RunResult, Source, SourceRun } from '@/lib/types';
 import { draftOf, emptyDraft, filtersOf, type FilterDraft } from './filter-model';
 import { FiltersFields } from './filters-fields';
@@ -93,7 +93,9 @@ export function RunHistory({ id, name }: { id: string; name: string }) {
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.id} className="border-b border-line last:border-0">
-                    <td className="py-2 pr-4 whitespace-nowrap">{formatDateTime(r.startedAt)}</td>
+                    <td className="py-2 pr-4 whitespace-nowrap">
+                      <LocalTime iso={r.startedAt} />
+                    </td>
                     <td className="py-2 pr-4 text-muted">
                       {r.trigger === 'SCHEDULE' ? 'Automatic' : 'By hand'}
                     </td>

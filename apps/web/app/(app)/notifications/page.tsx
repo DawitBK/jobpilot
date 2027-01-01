@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge, Empty, PageHeader, Pager, num } from '@/components/ui';
-import { formatDateTime } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
 import { api, qs } from '@/lib/server-api';
 import type { NotificationItem, Page } from '@/lib/types';
 import { MarkAllRead, MarkRead } from './mark';
@@ -71,7 +71,7 @@ export default async function NotificationsPage({
                 </div>
                 {n.body ? <p className="mt-1 text-sm text-muted">{n.body}</p> : null}
                 <p className="mt-1 text-xs text-muted">
-                  {formatDateTime(n.createdAt)}
+                  <LocalTime iso={n.createdAt} />
                   {n.emailStatus === 'SENT' ? ' · also emailed' : ''}
                   {n.emailStatus === 'FAILED' ? ' · the email could not be sent' : ''}
                 </p>

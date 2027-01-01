@@ -17,6 +17,8 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
+  // Someone already signed in is here to work: the front page is for people who are not.
+  if (pathname === '/' && access) return NextResponse.redirect(new URL('/dashboard', request.url));
   if (access) return NextResponse.next();
 
   const signedOut = () => {

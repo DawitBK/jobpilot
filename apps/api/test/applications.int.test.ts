@@ -222,6 +222,17 @@ describe('who sees which applications', () => {
     const mine = await ctx.http().get('/api/v1/applications').set(alice.auth);
     expect(mine.body.items.map((x: { id: string }) => x.id)).toEqual([a.body.id]);
 
+    // The counts follow the same rule, and cover every application rather than one page of them.
+    const summary = async (who: Session) =>
+      (await ctx.http().get('/api/v1/applications/summary').set(who.auth)).body;
+    expect((await summary(alice)).total).toBe(1);
+    const all = await summary(recruiter);
+    const listed = (await ctx.http().get('/api/v1/applications?limit=1').set(recruiter.auth)).body;
+    expect(all.total).toBe(listed.page.total);
+    expect(Object.values(all.byState as Record<string, number>).reduce((x, y) => x + y, 0)).toBe(
+      all.total,
+    );
+
     // A candidate cannot start an application for someone else's profile.
     const theirProfile = (await ctx.http().get('/api/v1/candidates/me').set(bob.auth)).body.id;
     const other = await makeJob(ctx, host);

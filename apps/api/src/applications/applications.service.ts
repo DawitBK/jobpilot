@@ -19,6 +19,7 @@ import { TenantDb } from '../db/tenant.js';
 import { CandidatesService } from '../candidates/candidates.service.js';
 import type {
   ApplicationDetailDto,
+  ApplicationSummaryDto,
   ApplicationDto,
   CreateApplication,
   ListApplicationsQuery,
@@ -116,6 +117,22 @@ export class ApplicationsService {
         totals[0]?.total ?? 0,
         query,
       );
+    });
+  }
+
+  /** Every application the person may see, counted by state. */
+  async summary(p: Principal): Promise<ApplicationSummaryDto> {
+    return this.tenant.inTenant(p, async (tx) => {
+      const rows = await tx
+        .select({ state: applications.state, n: count() })
+        .from(applications)
+        .innerJoin(candidateProfiles, eq(candidateProfiles.id, applications.candidateProfileId))
+        .where(p.role === 'CANDIDATE' ? eq(candidateProfiles.userId, p.userId) : undefined)
+        .groupBy(applications.state);
+      return {
+        total: rows.reduce((sum, r) => sum + r.n, 0),
+        byState: Object.fromEntries(rows.map((r) => [r.state, r.n])),
+      };
     });
   }
 

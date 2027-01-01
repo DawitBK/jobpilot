@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Field, useMutation } from '@/components/form';
 import { Badge, Notice, statusTone } from '@/components/ui';
-import { formatDateTime, label } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
+import { label } from '@/lib/format';
 import type { EmailItem } from '@/lib/types';
 
 const KIND: Record<string, string> = {
@@ -41,7 +42,7 @@ function Row({
           {KIND[email.classification] ?? email.classification}
         </Badge>
         <span className="text-xs text-muted">
-          from {email.fromAddress} · {formatDateTime(email.receivedAt)} · confidence{' '}
+          from {email.fromAddress} · <LocalTime iso={email.receivedAt} /> · confidence{' '}
           {Math.round(email.confidence * 100)}%
         </span>
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, label, parseMoney, toInput } from './format';
+import { formatDateTime, formatMoney, label, parseMoney, toInput } from './format';
 
 describe('money input', () => {
   it('parses plain amounts into minor units', () => {
@@ -24,5 +24,14 @@ describe('money input', () => {
   it('labels enum values', () => {
     expect(label('pending_payment')).toBe('Pending payment');
     expect(formatMoney(12050, 'ETB')).toContain('120.50');
+  });
+});
+
+describe('moments', () => {
+  it('says UTC when the zone of the reader is not known', () => {
+    expect(formatDateTime('2026-12-31T21:30:00Z', 'UTC')).toBe('31 Dec 2026, 21:30 UTC');
+    expect(formatDateTime('2026-12-31T21:30:00Z')).not.toContain('UTC');
+    expect(formatDateTime(null, 'UTC')).toBe('–');
+    expect(formatDateTime('soon')).toBe('soon');
   });
 });

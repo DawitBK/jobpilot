@@ -4,8 +4,11 @@ import { AppShell } from '@/components/shell/app-shell';
 import { apiOrNull, requireMe } from '@/lib/server-api';
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const me = await requireMe();
-  const unread = (await apiOrNull<{ count: number }>('/notifications/unread-count'))?.count ?? 0;
+  const [me, unreadCount] = await Promise.all([
+    requireMe(),
+    apiOrNull<{ count: number }>('/notifications/unread-count'),
+  ]);
+  const unread = unreadCount?.count ?? 0;
   return (
     <AppShell
       fullName={me.user.fullName}

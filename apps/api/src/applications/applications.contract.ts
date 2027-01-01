@@ -19,6 +19,14 @@ export const applicationSchema = z.object({
 });
 export type ApplicationDto = z.output<typeof applicationSchema>;
 
+export const applicationSummarySchema = z.object({
+  total: z.number().int(),
+  byState: z
+    .record(z.string(), z.number().int())
+    .describe('How many are in each state; a state with none is left out'),
+});
+export type ApplicationSummaryDto = z.output<typeof applicationSummarySchema>;
+
 export const eventSchema = z.object({
   fromState: z.string().nullable(),
   toState: z.string(),

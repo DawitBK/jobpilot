@@ -480,6 +480,15 @@ export function openApiDocument(): Record<string, unknown> {
     {
       access: 'applications:read',
       method: 'get',
+      path: '/applications/summary',
+      id: 'summarizeApplications',
+      summary: 'How many applications there are in each state',
+      tag: 'applications',
+      ok: ok(app.applicationSummarySchema),
+    },
+    {
+      access: 'applications:read',
+      method: 'get',
       path: '/applications/{id}',
       id: 'getApplication',
       summary: 'An application with its history and the moves open to it',

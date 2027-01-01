@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Badge, Empty, PageHeader, Stat, Table, statusTone } from '@/components/ui';
 import { label, timeAgo } from '@/lib/format';
 import { apiOrNull, requireMe } from '@/lib/server-api';
-import type { Application, Match, NotificationItem, Page } from '@/lib/types';
+import type { Application, ApplicationSummary, Match, NotificationItem, Page } from '@/lib/types';
 
 export const metadata: Metadata = { title: 'Dashboard', robots: { index: false } };
 
@@ -44,18 +44,24 @@ export default async function Dashboard() {
   const me = await requireMe();
   const canJobs = me.permissions.includes('jobs:read');
   const canApps = me.permissions.includes('applications:read');
-  const [apps, matches, recent] = await Promise.all([
-    canApps ? apiOrNull<Page<Application>>('/applications?limit=100') : Promise.resolve(null),
+  const waitingIn = (state: string) =>
+    canApps
+      ? apiOrNull<Page<Application>>(`/applications?state=${state}&limit=10`)
+      : Promise.resolve(null);
+  const [summary, ready, review, matches, recent] = await Promise.all([
+    // Counted by the API over every application: a page of the list would stop at its first hundred.
+    canApps ? apiOrNull<ApplicationSummary>('/applications/summary') : Promise.resolve(null),
+    waitingIn('READY_TO_APPLY'),
+    waitingIn('NEEDS_HUMAN_REVIEW'),
     canJobs && me.permissions.includes('candidates:read')
       ? apiOrNull<Page<Match>>('/matches?recommendation=APPLY&limit=5')
       : Promise.resolve(null),
     apiOrNull<Page<NotificationItem>>('/notifications?limit=5'),
   ]);
-  const items = apps?.items ?? [];
-  const count = (states: string[]) => items.filter((a) => states.includes(a.state)).length;
-  const needsYou = items.filter(
-    (a) => a.state === 'READY_TO_APPLY' || a.state === 'NEEDS_HUMAN_REVIEW',
-  );
+  const count = (states: string[]) =>
+    states.reduce((n, state) => n + (summary?.byState[state] ?? 0), 0);
+  const needsYou = [...(ready?.items ?? []), ...(review?.items ?? [])];
+  const needsYouTotal = count(['READY_TO_APPLY', 'NEEDS_HUMAN_REVIEW']);
   const funnel = FUNNEL.map((f) => ({ ...f, n: count(f.states) }));
   const total = funnel.reduce((s, f) => s + f.n, 0);
   const waiting = count(['READY_TO_APPLY']);
@@ -67,7 +73,7 @@ export default async function Dashboard() {
         subtitle={me.organization.name}
       />
 
-      {apps ? (
+      {summary ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat
             label="Being prepared"
@@ -100,7 +106,7 @@ export default async function Dashboard() {
           />
           <Stat
             label="All applications"
-            value={apps.page.total}
+            value={summary.total}
             icon={Layers}
             color="good"
             href="/applications"
@@ -108,7 +114,7 @@ export default async function Dashboard() {
         </div>
       ) : null}
 
-      {apps && total > 0 ? (
+      {summary && total > 0 ? (
         <section className="card fade-up mt-6 p-5" aria-label="Pipeline">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-[15px] font-semibold text-ink">Your pipeline</h2>
@@ -146,7 +152,7 @@ export default async function Dashboard() {
       ) : null}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {apps ? (
+        {summary ? (
           <section className="min-w-0">
             <h2 className="mb-3 text-[15px] font-semibold text-ink">Needs you</h2>
             {needsYou.length === 0 ? (
@@ -174,6 +180,14 @@ export default async function Dashboard() {
                 ))}
               </Table>
             )}
+            {needsYouTotal > needsYou.length ? (
+              <p className="mt-2 text-xs text-muted">
+                {needsYou.length} of {needsYouTotal} shown.{' '}
+                <Link className="text-brand hover:underline" href="/applications">
+                  See all applications
+                </Link>
+              </p>
+            ) : null}
           </section>
         ) : null}
         {matches ? (
@@ -251,7 +265,7 @@ export default async function Dashboard() {
         </section>
       ) : null}
 
-      {!apps && !matches ? (
+      {!summary && !matches ? (
         <Empty title="Nothing here for your role">
           Your role has no personal workspace here. Use the menu to see what you can do.
         </Empty>

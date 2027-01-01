@@ -13,10 +13,13 @@ type Search = { q?: string; remoteType?: string; status?: string; skill?: string
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const me = await requireMe();
-  const data = await api<Page<Job>>(
-    `/jobs${qs({ q: sp.q, remoteType: sp.remoteType, status: sp.status, skill: sp.skill, offset: num(sp.offset), limit: 20 })}`,
-  );
+  // Asked together: on a slow link to the API, one after the other doubles the wait after every save.
+  const [me, data] = await Promise.all([
+    requireMe(),
+    api<Page<Job>>(
+      `/jobs${qs({ q: sp.q, remoteType: sp.remoteType, status: sp.status, skill: sp.skill, offset: num(sp.offset), limit: 20 })}`,
+    ),
+  ]);
   return (
     <>
       <PageHeader

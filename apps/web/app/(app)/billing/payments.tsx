@@ -2,7 +2,8 @@
 
 import { Badge, Notice, statusTone, Table } from '@/components/ui';
 import { useMutation } from '@/components/form';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
+import { formatMoney } from '@/lib/format';
 import type { PaymentOrder, PlanSpec } from '@/lib/types';
 
 const STATUS: Record<PaymentOrder['status'], string> = {
@@ -26,7 +27,9 @@ export function Payments({ orders, plans }: { orders: PaymentOrder[]; plans: Pla
       <Table head={['Started', 'Plan', '>Amount', 'Status', '']}>
         {orders.map((o) => (
           <tr key={o.id}>
-            <td className="td">{formatDateTime(o.createdAt)}</td>
+            <td className="td">
+              <LocalTime iso={o.createdAt} />
+            </td>
             <td className="td">{plans.find((p) => p.name === o.plan)?.label ?? o.plan}</td>
             <td className="td text-right tabular-nums">{formatMoney(o.amountMinor, o.currency)}</td>
             <td className="td">

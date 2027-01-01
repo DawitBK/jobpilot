@@ -65,7 +65,10 @@ for (const s of must(await call('GET', '/sources'), 'list sources').filter(DEAD)
 }
 
 const catalog = must(await call('GET', '/sources/catalog'), 'read the catalog');
-const have = new Set(must(await call('GET', '/sources'), 'list sources').map((s) => s.presetId));
+const there = must(await call('GET', '/sources'), 'list sources');
+const have = new Set(there.map((s) => s.presetId));
+for (const s of there.filter((x) => !x.enabled))
+  console.log(`left off ${s.name}: switch it on under Job sources if you want it read`);
 for (const e of catalog.filter((x) => x.starter && !have.has(x.id))) {
   const made = await call('POST', '/sources/from-catalog', {
     presetId: e.id,

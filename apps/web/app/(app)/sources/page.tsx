@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ActionButton } from '@/components/form';
 import { Badge, Empty, PageHeader, Table, statusTone } from '@/components/ui';
-import { formatDateTime, label } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
+import { label } from '@/lib/format';
 import { api, requireMe } from '@/lib/server-api';
 import type { CatalogEntry, Source } from '@/lib/types';
 import { filterSummary, hasFilters } from './filter-model';
@@ -65,7 +66,7 @@ export default async function SourcesPage() {
                     <div
                       className={`mt-0.5 max-w-72 text-xs ${s.lastRunStatus === 'ERROR' ? 'text-bad' : 'text-muted'}`}
                     >
-                      {formatDateTime(s.lastRunAt)}
+                      <LocalTime iso={s.lastRunAt} />
                       {s.lastRunMessage ? ` · ${s.lastRunMessage}` : ''}
                     </div>
                   </>
@@ -78,7 +79,7 @@ export default async function SourcesPage() {
                   'Paused'
                 ) : s.nextRunAt ? (
                   <>
-                    {formatDateTime(s.nextRunAt)}
+                    <LocalTime iso={s.nextRunAt} />
                     <div className="text-xs">
                       {s.consecutiveFailures > 0
                         ? `Waiting longer after ${s.consecutiveFailures} failed ${s.consecutiveFailures === 1 ? 'read' : 'reads'}`

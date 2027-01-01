@@ -4,6 +4,7 @@ import { Bell, ChevronDown, Lock, LogOut, Menu, Search, Settings } from 'lucide-
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Toaster } from '@/components/toaster';
 import { Sidebar, initials } from './sidebar';
 import { ThemeSwitcher } from './theme-switcher';
 
@@ -190,6 +191,7 @@ export function AppShell({ children, ...me }: ShellProps) {
         </header>
         <main className="mx-auto w-full max-w-[1400px] min-w-0 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
+      <Toaster />
     </div>
   );
 }
