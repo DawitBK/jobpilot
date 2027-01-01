@@ -7,6 +7,7 @@ import {
   placeOf,
   text,
   xml,
+  yearlySalary,
   type JobSourceConnector,
   type Loose,
 } from './util.js';
@@ -50,45 +51,46 @@ export const remoteOkConnector: JobSourceConnector = {
         title: text(j['position']),
         company: text(j['company']),
         location: placeOf([text(j['location'])], true),
-        description: [
-          text(j['description']),
-          text(j['tags']),
-          j['salary_min'] ? `Salary: ${j['salary_min']} - ${j['salary_max']} USD` : '',
-        ].join('\n\n'),
+        description: [text(j['description']), text(j['tags'])].join('\n\n'),
         url: text(j['url']) || text(j['apply_url']) || null,
         postedAt: dateOf(j['epoch'] ?? j['date']),
+        salary: yearlySalary(j['salary_min'], j['salary_max'], 'USD', 'yearly'),
       }));
   },
 };
+
+/** Himalayas gives at most 20 jobs a page, so a read takes several; the pages stop here. */
+const HIMALAYAS_PAGES = 15;
 
 export const himalayasConnector: JobSourceConnector = {
   validateConfig: () => null,
   async fetch(c, f) {
     const out: Loose[] = [];
     let cursor = '';
-    for (let page = 0; page < 5; page += 1) {
+    for (let page = 0; page < HIMALAYAS_PAGES; page += 1) {
       const body = await getJson(
         f,
-        `https://himalayas.app/jobs/api?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+        `https://himalayas.app/jobs/api?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
       );
       out.push(...asArray<Loose>(body['jobs']));
       cursor = text(body['nextCursor']);
       if (!cursor) break;
     }
-    return out.slice(0, MAX_POSTINGS).map((j) => ({
+    // A listing past its expiry date is one Himalayas asks readers to take down.
+    const open = out.filter((j) => {
+      const ends = dateOf(j['expiryDate']);
+      return !ends || ends.getTime() > Date.now();
+    });
+    return open.slice(0, MAX_POSTINGS).map((j) => ({
       externalId: text(j['guid'] ?? j['applicationLink']),
       title: text(j['title']),
       company: text(j['companyName']),
-      location: placeOf([text(j['locationRestrictions'])], true),
-      description: [
-        text(j['description'] ?? j['excerpt']),
-        text(j['seniority']),
-        j['minSalary']
-          ? `Salary: ${j['minSalary']} - ${j['maxSalary']} ${text(j['currency'])}`
-          : '',
-      ].join('\n\n'),
+      // No restriction means the company hires anywhere.
+      location: placeOf([text(j['locationRestrictions']) || 'Worldwide'], true),
+      description: [text(j['description'] ?? j['excerpt']), text(j['seniority'])].join('\n\n'),
       url: text(j['applicationLink'] ?? j['guid']) || null,
       postedAt: dateOf(j['pubDate']),
+      salary: yearlySalary(j['minSalary'], j['maxSalary'], j['currency'], j['salaryPeriod']),
     }));
   },
 };
@@ -118,9 +120,9 @@ export const arbeitnowConnector: JobSourceConnector = {
 export const jobicyConnector: JobSourceConnector = {
   validateConfig: () => null,
   async fetch(c, f) {
-    const q = new URLSearchParams({ count: '100' });
+    const q = new URLSearchParams({ count: '200' });
     for (const key of ['geo', 'industry', 'tag']) if (c[key]) q.set(key, c[key]!);
-    const body = await getJson(f, `https://jobicy.com/api/v2/remote-jobs?${q}`);
+    const body = await getJson(f, `https://jobicy.com/api/jobs?${q}`);
     return asArray<Loose>(body['jobs'])
       .slice(0, MAX_POSTINGS)
       .map((j) => ({
@@ -128,15 +130,17 @@ export const jobicyConnector: JobSourceConnector = {
         title: text(j['jobTitle']),
         company: text(j['companyName']),
         location: placeOf([text(j['jobGeo'])], true),
-        description: [
-          text(j['jobDescription'] ?? j['jobExcerpt']),
-          text(j['jobLevel']),
-          j['salaryMin']
-            ? `Salary: ${j['salaryMin']} - ${j['salaryMax']} ${text(j['salaryCurrency'])}`
-            : '',
-        ].join('\n\n'),
+        description: [text(j['jobDescription'] ?? j['jobExcerpt']), text(j['jobLevel'])].join(
+          '\n\n',
+        ),
         url: text(j['url']) || null,
         postedAt: dateOf(j['pubDate']),
+        salary: yearlySalary(
+          j['salaryMin'],
+          j['salaryMax'],
+          j['salaryCurrency'],
+          j['salaryPeriod'],
+        ),
       }));
   },
 };

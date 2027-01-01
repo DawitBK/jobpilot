@@ -41,7 +41,10 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <dl className="card grid grid-cols-2 gap-3 p-4 text-sm sm:grid-cols-4">
             <Fact k="Where" v={label(job.remoteType)} />
             <Fact k="Level" v={job.seniority ? label(job.seniority) : 'Not stated'} />
-            <Fact k="Pay (a year)" v={salaryRange(job.salaryMin, job.salaryMax)} />
+            <Fact
+              k="Pay (a year)"
+              v={salaryRange(job.salaryMin, job.salaryMax, job.salaryCurrency)}
+            />
             <Fact
               k="Visa sponsorship"
               v={
@@ -84,12 +87,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 className="text-brand hover:underline"
                 href={job.applicationUrl}
                 target="_blank"
-                rel="noopener noreferrer nofollow"
+                rel="noopener"
               >
-                Open the employer's posting
+                {job.sourceName ? `Open the posting on ${job.sourceName}` : 'Open the posting'}
               </a>
             </p>
-          ) : null}
+          ) : (
+            <p className="text-sm text-muted">The source gave no link for this job.</p>
+          )}
         </div>
 
         <aside className="space-y-4">

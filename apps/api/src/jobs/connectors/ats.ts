@@ -9,6 +9,7 @@ import {
   requireSlug,
   text,
   xml,
+  yearlySalary,
   type JobSourceConnector,
   type Loose,
 } from './util.js';
@@ -38,12 +39,17 @@ export const leverConnector: JobSourceConnector = {
           text(j['descriptionPlain'] ?? j['description']),
           ...asArray<Loose>(j['lists']).map((l) => `${text(l['text'])}\n${text(l['content'])}`),
           text(j['additionalPlain']),
-          j['salaryRange']
-            ? `Salary: ${j['salaryRange'].min} - ${j['salaryRange'].max} ${j['salaryRange'].currency ?? ''}`
-            : '',
         ].join('\n\n'),
         url: text(j['hostedUrl']) || null,
         postedAt: dateOf(j['createdAt']),
+        salary: j['salaryRange']
+          ? yearlySalary(
+              j['salaryRange'].min,
+              j['salaryRange'].max,
+              j['salaryRange'].currency,
+              j['salaryRange'].interval,
+            )
+          : null,
       }));
   },
 };
@@ -122,11 +128,14 @@ export const smartRecruitersConnector: JobSourceConnector = {
           f,
           `https://api.smartrecruiters.com/v1/companies/${c['company']}/postings/${j['id']}`,
         );
-        return Object.values((d['jobAd']?.sections ?? {}) as Loose)
-          .map((s) => text((s as Loose)['text']))
-          .join('\n\n');
+        return {
+          url: text(d['postingUrl']),
+          description: Object.values((d['jobAd']?.sections ?? {}) as Loose)
+            .map((s) => text((s as Loose)['text']))
+            .join('\n\n'),
+        };
       } catch {
-        return '';
+        return null;
       }
     });
     return found.slice(0, MAX_POSTINGS).map((j, i) => ({
@@ -141,8 +150,9 @@ export const smartRecruitersConnector: JobSourceConnector = {
         ],
         j['location']?.remote === true,
       ),
-      description: detail[i] ?? '',
-      url: `https://jobs.smartrecruiters.com/${c['company']}/${j['id']}`,
+      description: detail[i]?.description ?? '',
+      // The posting's own address when it was read in full, else the address every posting there has.
+      url: detail[i]?.url || `https://jobs.smartrecruiters.com/${c['company']}/${j['id']}`,
       postedAt: dateOf(j['releasedDate']),
     }));
   },

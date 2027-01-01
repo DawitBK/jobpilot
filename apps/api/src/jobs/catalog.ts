@@ -38,6 +38,10 @@ export interface CatalogEntry {
   note: string | null;
   tested: string | null;
   tags: string[];
+  /** The source asks not to be read more often than this; a shorter interval is lengthened to it. */
+  minPollMinutes: number;
+  /** What to fill in when the entry is part of the recommended set, or null when it is not in it. */
+  starter: Record<string, string> | null;
 }
 
 const T = '2026-10-31';
@@ -101,6 +105,8 @@ const entry = (
   note: null,
   tested: null,
   tags: [],
+  minPollMinutes: 5,
+  starter: null,
   ...e,
 });
 
@@ -142,7 +148,9 @@ export const CATALOG: CatalogEntry[] = [
       ]),
       text('search', 'Search words', 'typescript'),
     ],
-    note: 'Their terms ask that jobs link back to Remotive: every job here keeps its Remotive address.',
+    minPollMinutes: 360,
+    starter: { category: 'software-dev' },
+    note: 'Their terms ask for a link back and a mention of Remotive, at most four reads a day, and that jobs are not passed on to other job sites. Every job here keeps its Remotive address, and the source is read every 6 hours at most. Jobs arrive a day late.',
   }),
   entry({
     id: 'remoteok',
@@ -154,7 +162,9 @@ export const CATALOG: CatalogEntry[] = [
     type: 'REMOTEOK',
     tested: T,
     tags: ['remote', 'global'],
-    note: 'Their terms ask that jobs link back to Remote OK: every job here keeps its Remote OK address.',
+    minPollMinutes: 60,
+    starter: {},
+    note: 'Their terms ask that jobs link back to Remote OK and name it: every job here keeps its Remote OK address.',
   }),
   entry({
     id: 'himalayas',
@@ -164,8 +174,10 @@ export const CATALOG: CatalogEntry[] = [
     homepage: 'https://himalayas.app',
     access: 'OPEN',
     type: 'HIMALAYAS',
-    tested: T,
     tags: ['remote', 'global'],
+    minPollMinutes: 60,
+    starter: {},
+    note: 'Their terms ask that Himalayas is named, that its own link is used to apply, and that jobs are not passed on to other job sites. Listings past their end date are left out.',
   }),
   entry({
     id: 'wwr',
@@ -197,6 +209,7 @@ export const CATALOG: CatalogEntry[] = [
         true,
       ),
     ],
+    note: 'Applying goes through We Work Remotely, so every job here keeps its address there. Their API terms restrict storing their data and say nothing of the feed: read them before you rely on this source.',
   }),
   entry({
     id: 'arbeitnow',
@@ -208,6 +221,8 @@ export const CATALOG: CatalogEntry[] = [
     type: 'ARBEITNOW',
     tested: T,
     tags: ['europe', 'visa'],
+    minPollMinutes: 60,
+    starter: {},
   }),
   entry({
     id: 'jobicy',
@@ -217,13 +232,20 @@ export const CATALOG: CatalogEntry[] = [
     homepage: 'https://jobicy.com',
     access: 'OPEN',
     type: 'JOBICY',
-    tested: T,
     tags: ['remote', 'global'],
+    minPollMinutes: 60,
+    starter: { industry: 'engineering' },
     fields: [
-      text('geo', 'Region', 'africa', 'For example usa, europe, africa, apac'),
-      text('industry', 'Industry', 'dev'),
+      text('geo', 'Region', 'anywhere', 'For example usa, europe, apac, anywhere'),
+      text(
+        'industry',
+        'Industry',
+        'engineering',
+        'For example engineering, data-science, marketing',
+      ),
       text('tag', 'Tag', 'typescript'),
     ],
+    note: 'Jobicy asks to be named as the source and read once an hour at most. It lists the jobs of the last 7 days.',
   }),
   entry({
     id: 'hackernews',
@@ -236,6 +258,8 @@ export const CATALOG: CatalogEntry[] = [
     type: 'HACKERNEWS',
     tested: T,
     tags: ['startups', 'tech'],
+    minPollMinutes: 60,
+    starter: {},
   }),
 
   // ------------------------------------------------------------------ Africa and Ethiopia
@@ -246,30 +270,20 @@ export const CATALOG: CatalogEntry[] = [
     summary: 'Ethiopia’s largest job board: all sectors, by region.',
     homepage: 'https://ethiojobs.net',
     access: 'OPEN',
-    type: 'JSON_API',
-    tested: T,
+    type: 'STRUCTURED_DATA',
     tags: ['ethiopia', 'africa'],
+    minPollMinutes: 60,
+    starter: { maxPages: '60' },
     fixed: {
-      url: 'https://ethiojobs.net/jobs',
-      format: 'next-data',
-      itemsPath: 'props.pageProps.jobs.data',
-      pageParam: 'page',
-      idPath: 'slug',
-      titlePath: 'title',
-      companyPath: 'company.name',
-      locationPath: 'state',
-      descriptionPath: 'description',
-      datePath: 'date_published',
-      urlTemplate: 'https://ethiojobs.net/job/{id}',
+      url: 'https://ethiojobs.net/sitemap-jobs.xml',
+      mode: 'sitemap',
+      pathContains: '/job/',
+      companyName: 'EthioJobs',
     },
     fields: [
-      num(
-        'pages',
-        'Pages to read (12 jobs each)',
-        'Between 1 and 5. A first read of 5 pages brings the latest 60 jobs.',
-      ),
+      num('maxPages', 'Jobs to read each time', 'The newest first, between 1 and 60 (default 25).'),
     ],
-    note: 'Read from the page data the site itself publishes for search engines; robots.txt is obeyed and requests are spaced out.',
+    note: 'Read from the site’s own list of job pages and the job data each page publishes for search engines; robots.txt is obeyed and requests are spaced out.',
   }),
   entry({
     id: 'hahu',
@@ -807,7 +821,7 @@ export const CATALOG: CatalogEntry[] = [
     summary: 'The largest professional network.',
     homepage: 'https://www.linkedin.com/jobs',
     access: 'LINK_ONLY',
-    note: 'LinkedIn has no open job feed and its terms forbid automated collection, so JobPilot does not scrape it. What works: open a job in your browser, copy its link, and use "Add a job from a link". Or paste a LinkedIn job-alert email into "Add jobs from pasted text" and every job link in it is added.',
+    note: 'LinkedIn has no open job feed and its terms forbid automated collection, so JobPilot does not scrape it and never opens its pages. What works: paste a job-alert email, or a job’s title, company and link, into "Add jobs from links": the jobs are read from your text and keep their LinkedIn links.',
     tags: ['global'],
   }),
   entry({
@@ -817,7 +831,7 @@ export const CATALOG: CatalogEntry[] = [
     summary: 'Jobs with company reviews and pay.',
     homepage: 'https://www.glassdoor.com/Job',
     access: 'LINK_ONLY',
-    note: 'Glassdoor blocks automated access and offers no public feed. Add a job by pasting its text or its link.',
+    note: 'Glassdoor blocks automated access and offers no public feed, so JobPilot never opens its pages. Paste an alert email, or a job’s title, company and link: the job is read from your text.',
     tags: ['global'],
   }),
   entry({
@@ -827,7 +841,7 @@ export const CATALOG: CatalogEntry[] = [
     summary: 'The largest job search engine.',
     homepage: 'https://www.indeed.com',
     access: 'LINK_ONLY',
-    note: 'Indeed closed its public feed and forbids automated collection. Add jobs from their links, or paste an Indeed alert email.',
+    note: 'Indeed closed its public feed and forbids automated collection, so JobPilot never opens its pages. Paste an alert email, or a job’s title, company and link: the job is read from your text.',
     tags: ['global'],
   }),
   entry({
@@ -837,7 +851,7 @@ export const CATALOG: CatalogEntry[] = [
     summary: 'Jobs across the Middle East and North Africa.',
     homepage: 'https://www.bayt.com',
     access: 'LINK_ONLY',
-    note: 'Bayt blocks automated access (it answers 403) and has no open feed. Add jobs from their links or by pasting their text.',
+    note: 'Bayt blocks automated access (it answers 403) and has no open feed, so JobPilot never opens its pages. Paste an alert email, or a job’s title, company and link: the job is read from your text.',
     tags: ['mena'],
   }),
 ];

@@ -222,10 +222,19 @@ describe('the application state machine', () => {
 
 describe('posting normalisation', () => {
   it('reads salary, seniority, remote and visa from the words people use', () => {
-    expect(extractSalary('Pay: $120,000 - $150,000 a year')).toEqual({ min: 120000, max: 150000 });
-    expect(extractSalary('80k–100k')).toEqual({ min: 80000, max: 100000 });
-    expect(extractSalary('ETB 80,000 to 100,000')).toEqual({ min: 80000, max: 100000 });
-    expect(extractSalary('competitive')).toEqual({ min: null, max: null });
+    expect(extractSalary('Pay: $120,000 - $150,000 a year')).toEqual({
+      min: 120000,
+      max: 150000,
+      currency: 'USD',
+    });
+    expect(extractSalary('80k–100k')).toEqual({ min: 80000, max: 100000, currency: null });
+    expect(extractSalary('ETB 80,000 to 100,000')).toEqual({
+      min: 80000,
+      max: 100000,
+      currency: 'ETB',
+    });
+    expect(extractSalary('90,000 - 110,000 EUR gross').currency).toBe('EUR');
+    expect(extractSalary('competitive')).toEqual({ min: null, max: null, currency: null });
     expect(extractSeniority('Senior Backend Engineer')).toBe('SENIOR');
     expect(extractSeniority('Staff Engineer')).toBe('STAFF');
     expect(extractSeniority('Junior Developer')).toBe('ENTRY');

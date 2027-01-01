@@ -54,9 +54,13 @@ export function label(value: string): string {
 }
 
 /** A yearly salary range as written on a job, or "Not stated". Whole currency units, not minor units. */
-export function salaryRange(min: number | null, max: number | null): string {
-  const n = (v: number) => v.toLocaleString('en-US');
-  if (min !== null && max !== null) return `${n(min)} to ${n(max)}`;
+export function salaryRange(
+  min: number | null,
+  max: number | null,
+  currency: string | null = null,
+): string {
+  const n = (v: number) => `${currency ? `${currency} ` : ''}${v.toLocaleString('en-US')}`;
+  if (min !== null && max !== null) return `${n(min)} to ${max.toLocaleString('en-US')}`;
   if (min !== null) return `From ${n(min)}`;
   if (max !== null) return `Up to ${n(max)}`;
   return 'Not stated';

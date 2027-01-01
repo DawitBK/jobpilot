@@ -98,12 +98,13 @@ describe('the catalog', () => {
     });
     const counted = await post(await signUp(ctx), '/sources/from-catalog', {
       presetId: 'ethiojobs',
-      values: { pages: '2' },
+      values: { maxPages: '2' },
     });
     expect(counted.body.name).toBe('EthioJobs');
+    expect(counted.body.type).toBe('STRUCTURED_DATA');
     expect(counted.body.config).toMatchObject({
-      pages: '2',
-      urlTemplate: 'https://ethiojobs.net/job/{id}',
+      maxPages: '2',
+      url: 'https://ethiojobs.net/sitemap-jobs.xml',
     });
     const missing = await post(s, '/sources/from-catalog', { presetId: 'lever', values: {} });
     expect(missing.status).toBe(422);
@@ -357,6 +358,7 @@ describe('adding jobs from links', () => {
     const one = `https://acme.example.test/careers/${randomUUID()}`;
     const two = `https://acme.example.test/careers/${randomUUID()}`;
     const broken = `https://acme.example.test/careers/${randomUUID()}`;
+    ctx.fetcher.feeds.set('https://acme.example.test/robots.txt', '');
     ctx.fetcher.feeds.set(one, jobPage('Platform Engineer'));
     ctx.fetcher.feeds.set(two, jobPage('Data Analyst'));
     const res = await post(s, '/jobs/import', {
@@ -386,6 +388,105 @@ describe('adding jobs from links', () => {
 
     const again = await post(s, '/jobs/import', { urls: [one] });
     expect(again.body.results[0]).toMatchObject({ outcome: 'ALREADY_KNOWN', jobId: by(one).jobId });
+  });
+
+  it('reads a LinkedIn alert from the pasted words and never opens the site', async () => {
+    const s = await signUp(ctx);
+    const id = String(Date.now());
+    const before = ctx.fetcher.requested.length;
+    const res = await post(s, '/jobs/import', {
+      text: `Your job alert for engineer\n\nBackend Engineer\nAcme Ltd\nAddis Ababa, Ethiopia\nView job: https://www.linkedin.com/comm/jobs/view/${id}/?trackingId=abc&otpToken=secret\n\nhttps://www.linkedin.com/jobs/view/9${id}`,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          outcome: 'ADDED',
+          title: 'Backend Engineer',
+          company: 'Acme Ltd',
+          url: `https://www.linkedin.com/jobs/view/${id}/`,
+        }),
+        expect.objectContaining({
+          outcome: 'FAILED',
+          message: expect.stringMatching(/LinkedIn does not allow/),
+        }),
+      ]),
+    );
+    expect(ctx.fetcher.requested.slice(before).filter((u) => u.includes('linkedin'))).toEqual([]);
+    const job = (await get(s, '/jobs')).body.items[0];
+    expect(job).toMatchObject({
+      location: 'Addis Ababa, Ethiopia',
+      applicationUrl: `https://www.linkedin.com/jobs/view/${id}/`,
+      sourceName: null,
+      salaryCurrency: null,
+    });
+    const nothing = await post(s, '/jobs/import', {
+      text: 'https://www.linkedin.com/company/acme and https://www.linkedin.com/jobs/search/?keywords=x',
+    });
+    expect(nothing.status).toBe(422);
+  });
+
+  it('does not open a pasted link its site closes to robots', async () => {
+    const s = await signUp(ctx);
+    const host = `https://closed-${randomUUID()}.example.test`;
+    ctx.fetcher.feeds.set(`${host}/robots.txt`, 'User-agent: *\nDisallow: /careers/');
+    ctx.fetcher.feeds.set(`${host}/careers/1`, jobPage('Platform Engineer'));
+    const res = await post(s, '/jobs/import', { urls: [`${host}/careers/1`] });
+    expect(res.body.results[0]).toMatchObject({
+      outcome: 'FAILED',
+      message: expect.stringMatching(/robots\.txt/),
+    });
+  });
+
+  it('a source is never read more often than its site asks, and its jobs name it', async () => {
+    const s = await signUp(ctx);
+    const made = await post(s, '/sources/from-catalog', {
+      presetId: 'remotive',
+      values: {},
+      pollIntervalMinutes: 30,
+    });
+    expect(made.body.pollIntervalMinutes).toBe(360);
+    const faster = await ctx
+      .http()
+      .patch(`/api/v1/sources/${made.body.id}`)
+      .set(s.auth)
+      .send({ version: made.body.version, pollIntervalMinutes: 5 });
+    expect(faster.body.pollIntervalMinutes).toBe(360);
+    ctx.fetcher.feeds.set(
+      'https://remotive.com/api/remote-jobs?limit=200',
+      JSON.stringify({
+        jobs: [
+          {
+            id: 1,
+            title: `Engineer ${randomUUID()}`,
+            company_name: 'Globex',
+            url: 'https://remotive.com/remote-jobs/1',
+          },
+        ],
+      }),
+    );
+    expect((await post(s, `/sources/${made.body.id}/run`, {})).status).toBe(200);
+    expect((await get(s, '/jobs')).body.items[0]).toMatchObject({
+      sourceName: 'Remotive',
+      applicationUrl: 'https://remotive.com/remote-jobs/1',
+    });
+
+    // Pressed again, and read for another workspace: the site was still asked once.
+    await post(s, `/sources/${made.body.id}/run`, {});
+    const other = await signUp(ctx);
+    const theirs = await post(other, '/sources/from-catalog', { presetId: 'remotive', values: {} });
+    expect((await post(other, `/sources/${theirs.body.id}/run`, {})).body.created).toBe(1);
+    expect(ctx.fetcher.requested.filter((u) => u.includes('remotive.com/api'))).toHaveLength(1);
+  });
+
+  it('a job added by hand with no skills typed has them read from its text', async () => {
+    const s = await signUp(ctx);
+    const res = await post(s, '/jobs', {
+      companyName: 'Acme',
+      title: `React developer ${randomUUID()}`,
+      description: 'You know TypeScript and PostgreSQL.',
+    });
+    expect(res.body.requiredSkills.sort()).toEqual(['postgresql', 'react', 'typescript']);
   });
 
   it('refuses nothing to read, an address that is not https, and anyone who may not add jobs', async () => {

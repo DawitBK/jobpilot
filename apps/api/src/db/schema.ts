@@ -515,6 +515,8 @@ export const jobs = pgTable(
     remoteType: text('remote_type', { enum: REMOTE_TYPES }).notNull().default('ONSITE'),
     salaryMin: integer('salary_min'),
     salaryMax: integer('salary_max'),
+    /** Three-letter code; null when the posting does not say which currency its figures are in. */
+    salaryCurrency: text('salary_currency'),
     seniority: text('seniority', { enum: SENIORITIES }),
     employmentType: text('employment_type', { enum: EMPLOYMENT_TYPES })
       .notNull()
@@ -542,6 +544,10 @@ export const jobs = pgTable(
     check(
       'jobs_salary_range',
       sql`${t.salaryMin} is null or ${t.salaryMax} is null or ${t.salaryMin} <= ${t.salaryMax}`,
+    ),
+    check(
+      'jobs_salary_currency',
+      sql`${t.salaryCurrency} is null or ${t.salaryCurrency} ~ '^[A-Z]{3}$'`,
     ),
     check(
       'jobs_url_scheme',

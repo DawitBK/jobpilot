@@ -135,6 +135,42 @@ test.describe('job sources', () => {
     await expect(dialog.getByText('https://127.0.0.1/jobs/1', { exact: true })).toBeVisible();
   });
 
+  test('adds a LinkedIn job from the pasted words without opening LinkedIn, and shows it in the list', async ({
+    page,
+  }) => {
+    const person = await newPerson('Pasted Alert');
+    await signInUi(page, person.email);
+    await open(page, '/jobs');
+    await page.getByRole('button', { name: 'Add jobs from links' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add jobs from links' });
+    await dialog
+      .getByLabel('Links or pasted text')
+      .fill('Backend Engineer\nAcme Ltd\nNairobi, Kenya\nhttps://www.linkedin.com/jobs/view/42/');
+    await dialog.getByRole('button', { name: 'Add the jobs' }).click();
+    await expect(dialog.getByText('Backend Engineer at Acme Ltd')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('link', { name: 'Backend Engineer' }).click();
+    await expect(page.getByRole('link', { name: 'Open the posting' })).toHaveAttribute(
+      'href',
+      'https://www.linkedin.com/jobs/view/42/',
+    );
+  });
+
+  test('offers the recommended sources in one press, and searches to open on the closed sites', async ({
+    page,
+  }) => {
+    const person = await newPerson('Starter Set');
+    await signInUi(page, person.email);
+    await open(page, '/sources/catalog');
+    await expect(page.getByRole('region', { name: 'Recommended' })).toContainText('EthioJobs');
+    await page.getByLabel('Job title or words').fill('nurse');
+    await page.getByLabel('Place', { exact: true }).fill('Ethiopia');
+    await expect(page.getByRole('link', { name: 'Search LinkedIn' })).toHaveAttribute(
+      'href',
+      'https://www.linkedin.com/jobs/search/?keywords=nurse&location=Ethiopia',
+    );
+  });
+
   test('keeps the email typed when a sign-in is refused', async ({ page }) => {
     const person = await newPerson('Typed Email');
     await open(page, '/login');
