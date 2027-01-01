@@ -80,12 +80,14 @@ export interface Job {
   companyId: string;
   companyName: string;
   sourceId: string | null;
+  sourceName: string | null;
   title: string;
   description: string;
   location: string | null;
   remoteType: 'REMOTE' | 'HYBRID' | 'ONSITE';
   salaryMin: number | null;
   salaryMax: number | null;
+  salaryCurrency: string | null;
   seniority: string | null;
   employmentType: string;
   requiredSkills: string[];
@@ -167,6 +169,9 @@ export interface CatalogEntry {
   note: string | null;
   tested: string | null;
   tags: string[];
+  minPollMinutes: number;
+  /** What to fill in when adding the recommended set; null when the entry is not part of it. */
+  starter: Record<string, string> | null;
 }
 
 export interface PreviewResult {

@@ -10,6 +10,7 @@ import type { CatalogEntry, PreviewResult, Source } from '@/lib/types';
 import { emptyDraft, filtersOf, type FilterDraft } from '../filter-model';
 import { FiltersFields } from '../filters-fields';
 import { Homepage, ImportLinks } from '../source-forms';
+import { SearchElsewhere, StarterSet } from './starter-set';
 
 const ACCESS: Record<CatalogEntry['access'], { label: string; tone: 'good' | 'info' | 'warn' }> = {
   OPEN: { label: 'Open feed', tone: 'good' },
@@ -17,7 +18,14 @@ const ACCESS: Record<CatalogEntry['access'], { label: string; tone: 'good' | 'in
   LINK_ONLY: { label: 'Add from links', tone: 'warn' },
 };
 
-export function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
+export function CatalogBrowser({
+  entries,
+  have,
+}: {
+  entries: CatalogEntry[];
+  /** The catalog entries this workspace already reads. */
+  have: string[];
+}) {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
   const [chosen, setChosen] = useState<CatalogEntry | null>(null);
@@ -34,6 +42,7 @@ export function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
 
   return (
     <>
+      <StarterSet entries={entries} have={have} />
       <div className="no-print mb-4 flex flex-wrap items-center gap-2">
         <label className="relative">
           <span className="sr-only">Search the catalog</span>
@@ -78,6 +87,7 @@ export function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
           .map((g) => (
             <section key={g} className="mb-8" aria-label={g}>
               <h2 className="mb-3 text-sm font-semibold text-muted">{g}</h2>
+              {shown.some((e) => e.id === 'linkedin' && e.group === g) ? <SearchElsewhere /> : null}
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {shown
                   .filter((e) => e.group === g)
@@ -132,13 +142,14 @@ function ConfigureForm({ entry, onClose }: { entry: CatalogEntry; onClose: () =>
   const router = useRouter();
   const [values, setValues] = useState<Record<string, string>>({});
   const [name, setName] = useState('');
-  const [every, setEvery] = useState('60');
+  const [every, setEvery] = useState(String(Math.max(60, entry.minPollMinutes)));
   const [draft, setDraft] = useState<FilterDraft>(emptyDraft);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const m = useMutation();
   const minutes = Number(every);
   const missing = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
-  const valid = !missing && Number.isInteger(minutes) && minutes >= 5 && minutes <= 10080;
+  const valid =
+    !missing && Number.isInteger(minutes) && minutes >= entry.minPollMinutes && minutes <= 10080;
   const body = {
     presetId: entry.id,
     values: Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== '')),
@@ -210,7 +221,7 @@ function ConfigureForm({ entry, onClose }: { entry: CatalogEntry; onClose: () =>
             maxLength={120}
           />
         </Field>
-        <Field label="Read every (minutes)" hint="Between 5 and 10080">
+        <Field label="Read every (minutes)" hint={`Between ${entry.minPollMinutes} and 10080`}>
           <input
             className="input"
             inputMode="numeric"

@@ -5757,6 +5757,13 @@
             }
            ]
           },
+          "sourceName": {
+           "description": "The source it came from, to credit it",
+           "type": [
+            "string",
+            "null"
+           ]
+          },
           "title": {
            "type": "string"
           },
@@ -5799,6 +5806,13 @@
             {
              "type": "null"
             }
+           ]
+          },
+          "salaryCurrency": {
+           "description": "Three-letter code, or null when the posting does not say",
+           "type": [
+            "string",
+            "null"
            ]
           },
           "seniority": {
@@ -5875,12 +5889,14 @@
           "companyId",
           "companyName",
           "sourceId",
+          "sourceName",
           "title",
           "description",
           "location",
           "remoteType",
           "salaryMin",
           "salaryMax",
+          "salaryCurrency",
           "seniority",
           "employmentType",
           "requiredSkills",
@@ -6092,6 +6108,13 @@
                }
               ]
              },
+             "sourceName": {
+              "description": "The source it came from, to credit it",
+              "type": [
+               "string",
+               "null"
+              ]
+             },
              "title": {
               "type": "string"
              },
@@ -6134,6 +6157,13 @@
                {
                 "type": "null"
                }
+              ]
+             },
+             "salaryCurrency": {
+              "description": "Three-letter code, or null when the posting does not say",
+              "type": [
+               "string",
+               "null"
               ]
              },
              "seniority": {
@@ -6210,12 +6240,14 @@
              "companyId",
              "companyName",
              "sourceId",
+             "sourceName",
              "title",
              "description",
              "location",
              "remoteType",
              "salaryMin",
              "salaryMax",
+             "salaryCurrency",
              "seniority",
              "employmentType",
              "requiredSkills",
@@ -6389,6 +6421,13 @@
             }
            ]
           },
+          "sourceName": {
+           "description": "The source it came from, to credit it",
+           "type": [
+            "string",
+            "null"
+           ]
+          },
           "title": {
            "type": "string"
           },
@@ -6431,6 +6470,13 @@
             {
              "type": "null"
             }
+           ]
+          },
+          "salaryCurrency": {
+           "description": "Three-letter code, or null when the posting does not say",
+           "type": [
+            "string",
+            "null"
            ]
           },
           "seniority": {
@@ -6507,12 +6553,14 @@
           "companyId",
           "companyName",
           "sourceId",
+          "sourceName",
           "title",
           "description",
           "location",
           "remoteType",
           "salaryMin",
           "salaryMax",
+          "salaryCurrency",
           "seniority",
           "employmentType",
           "requiredSkills",
@@ -6786,6 +6834,13 @@
             }
            ]
           },
+          "sourceName": {
+           "description": "The source it came from, to credit it",
+           "type": [
+            "string",
+            "null"
+           ]
+          },
           "title": {
            "type": "string"
           },
@@ -6828,6 +6883,13 @@
             {
              "type": "null"
             }
+           ]
+          },
+          "salaryCurrency": {
+           "description": "Three-letter code, or null when the posting does not say",
+           "type": [
+            "string",
+            "null"
            ]
           },
           "seniority": {
@@ -6904,12 +6966,14 @@
           "companyId",
           "companyName",
           "sourceId",
+          "sourceName",
           "title",
           "description",
           "location",
           "remoteType",
           "salaryMin",
           "salaryMax",
+          "salaryCurrency",
           "seniority",
           "employmentType",
           "requiredSkills",
@@ -7147,6 +7211,29 @@
             "items": {
              "type": "string"
             }
+           },
+           "minPollMinutes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The source is never read more often than this"
+           },
+           "starter": {
+            "anyOf": [
+             {
+              "type": "object",
+              "propertyNames": {
+               "type": "string"
+              },
+              "additionalProperties": {
+               "type": "string"
+              }
+             },
+             {
+              "type": "null"
+             }
+            ],
+            "description": "What to fill in when adding the recommended set; null when not part of it"
            }
           },
           "required": [
@@ -7160,7 +7247,9 @@
            "fields",
            "note",
            "tested",
-           "tags"
+           "tags",
+           "minPollMinutes",
+           "starter"
           ],
           "additionalProperties": false
          }
@@ -8135,7 +8224,7 @@
           }
          },
          "text": {
-          "description": "Pasted text, such as an alert email: every https link in it is tried",
+          "description": "Pasted text, such as an alert email: every https link in it is tried. Jobs of sites that forbid automated reading are taken from the words around their links",
           "type": "string",
           "maxLength": 200000
          }

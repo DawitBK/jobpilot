@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { PageHeader } from '@/components/ui';
 import { api, requireMe } from '@/lib/server-api';
-import type { CatalogEntry } from '@/lib/types';
+import type { CatalogEntry, Source } from '@/lib/types';
 import { CatalogBrowser } from './catalog-browser';
 
 export const metadata: Metadata = { title: 'Add a job source', robots: { index: false } };
@@ -12,7 +12,10 @@ export const metadata: Metadata = { title: 'Add a job source', robots: { index: 
 export default async function CatalogPage() {
   const me = await requireMe();
   if (!me.permissions.includes('sources:manage')) redirect('/dashboard');
-  const entries = await api<CatalogEntry[]>('/sources/catalog');
+  const [entries, sources] = await Promise.all([
+    api<CatalogEntry[]>('/sources/catalog'),
+    api<Source[]>('/sources'),
+  ]);
   return (
     <>
       <PageHeader
@@ -24,7 +27,10 @@ export default async function CatalogPage() {
           </Link>
         }
       />
-      <CatalogBrowser entries={entries} />
+      <CatalogBrowser
+        entries={entries}
+        have={sources.flatMap((s) => (s.presetId ? [s.presetId] : []))}
+      />
     </>
   );
 }

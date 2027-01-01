@@ -627,16 +627,7 @@ export const GLOBEX_JOBS = [
 ];
 
 export const SOURCES = [
-  {
-    type: 'GREENHOUSE',
-    name: 'Northwind Cloud careers',
-    config: { boardToken: 'northwindcloud', companyName: 'Northwind Cloud' },
-    pollIntervalMinutes: 180,
-  },
-  {
-    type: 'RSS',
-    name: 'Remote jobs feed',
-    config: { feedUrl: 'https://feeds.example.test/remote-jobs.xml', companyName: 'Various' },
-    pollIntervalMinutes: 60,
-  },
+  { presetId: 'ethiojobs', values: { maxPages: '60' } },
+  { presetId: 'remotive', values: { category: 'software-dev' } },
+  { presetId: 'himalayas', values: {} },
 ];

@@ -11,6 +11,8 @@ export interface RawPosting {
   description: string;
   url: string | null;
   postedAt: Date | null;
+  /** Pay, when the source gives it as figures of its own: whole units a year, and the currency it is in. */
+  salary?: { min: number | null; max: number | null; currency: string | null } | null;
 }
 
 export interface NormalizedJob {
@@ -22,6 +24,7 @@ export interface NormalizedJob {
   remoteType: RemoteType;
   salaryMin: number | null;
   salaryMax: number | null;
+  salaryCurrency: string | null;
   seniority: Seniority | null;
   requiredSkills: string[];
   preferredSkills: string[];
@@ -176,17 +179,33 @@ export function extractSkills(text: string): string[] {
 
 const PREFERRED_MARKER = /\b(nice[- ]to[- ]have|preferred|bonus|a plus|good to have|desirable)\b/i;
 
-export function extractSalary(text: string): { min: number | null; max: number | null } {
+/** The currency written next to a pay figure, or null when the text does not say. */
+function currencyOf(written: string): string | null {
+  if (/€|\beur\b/i.test(written)) return 'EUR';
+  if (/£|\bgbp\b/i.test(written)) return 'GBP';
+  if (/\betb\b|\bbirr\b/i.test(written)) return 'ETB';
+  if (/\$|\busd\b/i.test(written)) return 'USD';
+  return null;
+}
+
+export function extractSalary(text: string): {
+  min: number | null;
+  max: number | null;
+  currency: string | null;
+} {
   // "$120,000 - $150,000", "120k-150k", "ETB 80,000 to 100,000"
   const m = text.match(
     /(?:[$€£]|usd|eur|etb)?\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s?k)\s*(?:-|–|to)\s*(?:[$€£]|usd|eur|etb)?\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s?k)/i,
   );
-  if (!m) return { min: null, max: null };
+  if (!m) return { min: null, max: null, currency: null };
   const toNumber = (s: string) =>
     /k$/i.test(s.trim()) ? parseInt(s, 10) * 1000 : parseInt(s.replace(/,/g, ''), 10);
   const a = toNumber(m[1]!);
   const b = toNumber(m[2]!);
-  return a <= b ? { min: a, max: b } : { min: b, max: a };
+  const currency = currencyOf(
+    `${m[0]} ${text.slice(m.index! + m[0].length, m.index! + m[0].length + 5)}`,
+  );
+  return { min: Math.min(a, b), max: Math.max(a, b), currency };
 }
 
 export function extractSeniority(title: string): Seniority | null {
@@ -248,7 +267,8 @@ export function normalizePosting(raw: RawPosting): NormalizedJob {
   const preferredText = marker >= 0 ? description.slice(marker) : '';
   const required = extractSkills(`${title}\n${requiredText}`);
   const preferred = extractSkills(preferredText).filter((s) => !required.includes(s));
-  const salary = extractSalary(description);
+  // Figures the source gives as figures are better than figures read out of a sentence.
+  const salary = raw.salary ?? extractSalary(description);
   return {
     externalId: raw.externalId,
     companyName: company,
@@ -258,6 +278,7 @@ export function normalizePosting(raw: RawPosting): NormalizedJob {
     remoteType: extractRemoteType(title, raw.location, description),
     salaryMin: salary.min,
     salaryMax: salary.max,
+    salaryCurrency: salary.min === null && salary.max === null ? null : salary.currency,
     seniority: extractSeniority(title),
     requiredSkills: required,
     preferredSkills: preferred,

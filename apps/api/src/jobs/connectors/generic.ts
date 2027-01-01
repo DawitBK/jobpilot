@@ -9,6 +9,7 @@ import {
   placeOf,
   text,
   xml,
+  yearlySalary,
   type JobSourceConnector,
   type Loose,
 } from './util.js';
@@ -64,6 +65,8 @@ function rulesFrom(body: string, agent: string): Rule[] {
 /** Asks a site's robots.txt whether a page may be read: the longest matching rule wins, and allowing wins a tie. */
 export class Robots {
   private readonly cache = new Map<string, Rule[] | 'deny'>();
+  /** Why a site's robots.txt could not be read, by origin. */
+  private readonly unread = new Map<string, string>();
   constructor(
     private readonly fetcher: JobFeedFetcher,
     private readonly agent = 'jobpilot',
@@ -77,7 +80,9 @@ export class Robots {
         rules = rulesFrom(await this.fetcher.fetchText(`${url.origin}/robots.txt`), this.agent);
       } catch (error) {
         // No robots.txt (a 404) means everything is allowed; a server that is failing is not asked again.
-        rules = /answered 4\d\d/.test((error as Error).message) ? [] : 'deny';
+        const { message } = error as Error;
+        rules = /answered 4\d\d/.test(message) ? [] : 'deny';
+        if (rules === 'deny') this.unread.set(url.origin, message);
       }
       this.cache.set(url.origin, rules);
     }
@@ -95,10 +100,13 @@ export class Robots {
   }
 
   async must(raw: string): Promise<void> {
-    if (!(await this.allowed(raw)))
-      throw new Error(
-        `${new URL(raw).hostname} asks not to be read at ${new URL(raw).pathname} (robots.txt)`,
-      );
+    if (await this.allowed(raw)) return;
+    const reason = this.unread.get(new URL(raw).origin);
+    throw new Error(
+      reason
+        ? `The site's rules for robots could not be read, so the page was not opened: ${reason}`
+        : `${new URL(raw).hostname} asks not to be read at ${new URL(raw).pathname} (robots.txt)`,
+    );
   }
 }
 
@@ -144,10 +152,6 @@ export function postingFromJsonLd(
   const title = text(j['title']).trim();
   if (!title) return null;
   const salary = j['baseSalary']?.value;
-  const salaryLine =
-    salary && (salary['minValue'] || salary['maxValue'])
-      ? `Salary: ${salary['minValue'] ?? ''} - ${salary['maxValue'] ?? ''} ${text(j['baseSalary']?.currency)}`
-      : '';
   const url = text(j['url']) || pageUrl;
   return {
     externalId: text(j['identifier']?.value ?? j['identifier']) || url,
@@ -155,11 +159,17 @@ export function postingFromJsonLd(
     company:
       text(j['hiringOrganization']?.name ?? j['hiringOrganization']).trim() || companyFallback,
     location: placeFrom(j),
-    description: [text(j['description']), text(j['employmentType']), salaryLine]
-      .filter(Boolean)
-      .join('\n\n'),
+    description: [text(j['description']), text(j['employmentType'])].filter(Boolean).join('\n\n'),
     url,
     postedAt: dateOf(j['datePosted']),
+    salary: salary
+      ? yearlySalary(
+          salary['minValue'] ?? salary['value'],
+          salary['maxValue'] ?? salary['value'],
+          j['baseSalary']?.currency,
+          salary['unitText'],
+        )
+      : null,
   };
 }
 
@@ -192,6 +202,7 @@ export async function importPostingFromUrl(
   url: string,
   fetcher: JobFeedFetcher,
 ): Promise<RawPosting> {
+  await new Robots(fetcher).must(url);
   const html = await fetcher.fetchText(url, {
     headers: { accept: 'text/html,application/xhtml+xml' },
   });

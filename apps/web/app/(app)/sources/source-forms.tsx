@@ -223,9 +223,11 @@ export function ImportLinks({ compact = false }: { compact?: boolean }) {
           }}
         >
           <p className="text-sm text-muted">
-            For LinkedIn, Glassdoor, Indeed, Bayt, Hahu and any site without a feed: paste a job’s
-            link, several links, or a whole job-alert email. Every https link is opened the way a
-            browser would, and the job on the page is added.
+            Paste a job’s link, several links, or a whole job-alert email. The page behind each link
+            is read if its site allows it, and the job on it is added. LinkedIn, Indeed, Glassdoor
+            and Bayt do not allow it, so their pages are never opened: their jobs are read from your
+            text. Keep the title, company and place on the lines above each link, as in an alert
+            email.
           </p>
           <Field label="Links or pasted text" error={m.fieldErrors['text']}>
             <textarea
@@ -233,7 +235,7 @@ export function ImportLinks({ compact = false }: { compact?: boolean }) {
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={
-                'https://www.linkedin.com/jobs/view/123456\nhttps://example.com/careers/42'
+                'Backend Engineer\nAcme\nAddis Ababa, Ethiopia\nhttps://www.linkedin.com/jobs/view/123456\n\nhttps://example.com/careers/42'
               }
               required
             />

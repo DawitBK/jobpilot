@@ -25,7 +25,14 @@ import { CONNECTORS } from './connectors/index.js';
 import { importPostingFromUrl } from './connectors/generic.js';
 import { JOB_FEED_FETCHER, type JobFeedFetcher } from './feeds.js';
 import { applyFilters, NO_FILTERS, sourceFiltersSchema } from './filters.js';
-import { dedupHashOf, normalizeCompany, normalizePosting, type RawPosting } from './normalize.js';
+import {
+  dedupHashOf,
+  extractSkills,
+  normalizeCompany,
+  normalizePosting,
+  type RawPosting,
+} from './normalize.js';
+import { closedSite, readPasted } from './pasted.js';
 import type {
   CatalogEntryDto,
   CreateFromCatalog,
@@ -55,6 +62,9 @@ export interface RunScope {
 export type RunTrigger = 'MANUAL' | 'SCHEDULE';
 
 const NIL_USER = '00000000-0000-0000-0000-000000000000';
+/** How many pages one import opens, and how many jobs it takes from pasted text. */
+const MAX_OPENED = 20;
+const MAX_PASTED = 50;
 const BACKOFF_CAP_MINUTES = 24 * 60;
 const URL_IN_TEXT = /https:\/\/[^\s<>"')\]]+/gi;
 
@@ -67,17 +77,19 @@ const SORT = {
   title: sql`lower(${jobs.title})`,
 } satisfies Record<JobSortField, unknown>;
 
-const toJobDto = (r: JobRow, companyName: string): JobDto => ({
+const toJobDto = (r: JobRow, companyName: string, sourceName: string | null = null): JobDto => ({
   id: r.id,
   companyId: r.companyId,
   companyName,
   sourceId: r.sourceId,
+  sourceName,
   title: r.title,
   description: r.description,
   location: r.location,
   remoteType: r.remoteType,
   salaryMin: r.salaryMin,
   salaryMax: r.salaryMax,
+  salaryCurrency: r.salaryCurrency,
   seniority: r.seniority,
   employmentType: r.employmentType,
   requiredSkills: r.requiredSkills,
@@ -120,6 +132,10 @@ const toRunDto = (r: typeof sourceRuns.$inferSelect): SourceRunDto => ({
   message: r.message,
 });
 
+/** Some sites ask not to be read more often than every so many minutes; a shorter interval becomes that. */
+const politeInterval = (presetId: string | null | undefined, minutes: number): number =>
+  Math.max(minutes, (presetId && entryById(presetId)?.minPollMinutes) || 0);
+
 const skillsOf = (list: string[]) => [...new Set(list.map(normalizeSkill))];
 
 async function upsertCompany(tx: Tx, name: string): Promise<{ id: string; name: string }> {
@@ -137,6 +153,9 @@ async function upsertCompany(tx: Tx, name: string): Promise<{ id: string; name: 
 
 @Injectable()
 export class JobsService {
+  /** What sites that limit reads answered lately, by kind and settings. */
+  private readonly lately = new Map<string, { postings: RawPosting[]; until: number }>();
+
   constructor(
     @Inject(TenantDb) private readonly tenant: TenantDb,
     @Inject(MatchingService) private readonly matching: MatchingService,
@@ -149,6 +168,11 @@ export class JobsService {
     return this.tenant.inTenant(p, async (tx) => {
       const company = await upsertCompany(tx, input.companyName);
       const dedupHash = dedupHashOf(company.name, input.title, input.location ?? null);
+      // No skills typed: read them from the posting's own text, as for a job from a source.
+      const typed = input.requiredSkills.length + input.preferredSkills.length > 0;
+      const requiredSkills = typed
+        ? skillsOf(input.requiredSkills)
+        : extractSkills(`${input.title}\n${input.description}`);
       const [row] = await tx
         .insert(jobs)
         .values({
@@ -162,7 +186,7 @@ export class JobsService {
           salaryMax: input.salaryMax ?? null,
           seniority: input.seniority ?? null,
           employmentType: input.employmentType,
-          requiredSkills: skillsOf(input.requiredSkills),
+          requiredSkills,
           preferredSkills: skillsOf(input.preferredSkills),
           visaSponsorship: input.visaSponsorship ?? null,
           applicationUrl: input.applicationUrl ?? null,
@@ -223,9 +247,10 @@ export class JobsService {
       ];
       const [rows, totals] = await Promise.all([
         tx
-          .select({ job: jobs, companyName: companies.name })
+          .select({ job: jobs, companyName: companies.name, sourceName: jobSources.name })
           .from(jobs)
           .innerJoin(companies, eq(companies.id, jobs.companyId))
+          .leftJoin(jobSources, eq(jobSources.id, jobs.sourceId))
           .where(and(...where))
           .orderBy(...order)
           .limit(query.limit)
@@ -237,7 +262,7 @@ export class JobsService {
           .where(and(...where)),
       ]);
       return toPage(
-        rows.map((r) => toJobDto(r.job, r.companyName)),
+        rows.map((r) => toJobDto(r.job, r.companyName, r.sourceName)),
         totals[0]?.total ?? 0,
         query,
       );
@@ -314,7 +339,7 @@ export class JobsService {
             type: input.type,
             name: input.name,
             config: input.config,
-            pollIntervalMinutes: input.pollIntervalMinutes,
+            pollIntervalMinutes: politeInterval(input.presetId, input.pollIntervalMinutes),
             filters: input.filters,
             presetId: input.presetId ?? null,
           })
@@ -370,6 +395,8 @@ export class JobsService {
       }
       const { version: _v, ...changes } = input;
       void _v;
+      if (changes.pollIntervalMinutes !== undefined)
+        changes.pollIntervalMinutes = politeInterval(current.presetId, changes.pollIntervalMinutes);
       // Switching a source back on, or changing how it is read, clears a back-off: try again at once.
       const retry =
         input.enabled === true || input.config ? { nextRunAt: null, consecutiveFailures: 0 } : {};
@@ -426,6 +453,28 @@ export class JobsService {
     });
   }
 
+  /**
+   * Reads a source, or gives the answer it got a short while ago when its site asks not to be read that often. The
+   * site counts every read from here, whichever workspace it was for and however often someone presses the button.
+   */
+  private async read(
+    type: JobSourceRow['type'],
+    config: Record<string, string>,
+    presetId: string | null | undefined,
+  ): Promise<RawPosting[]> {
+    const minutes = (presetId && entryById(presetId)?.minPollMinutes) || 0;
+    if (minutes < 60) return CONNECTORS[type].fetch(config, this.fetcher);
+    const key = JSON.stringify([type, Object.entries(config).sort()]);
+    const now = Date.now();
+    for (const [k, v] of this.lately) if (v.until <= now) this.lately.delete(k);
+    const known = this.lately.get(key);
+    if (known) return known.postings;
+    const postings = await CONNECTORS[type].fetch(config, this.fetcher);
+    // A little less than the interval, so the next scheduled read is a real one.
+    this.lately.set(key, { postings, until: now + minutes * 60_000 * 0.95 });
+    return postings;
+  }
+
   /** Read a source now, as the person who pressed the button. */
   async runSource(p: Principal, id: string): Promise<RunResult> {
     return this.execute({ organizationId: p.organizationId, userId: p.userId }, id, 'MANUAL');
@@ -450,7 +499,7 @@ export class JobsService {
 
     let postings: RawPosting[];
     try {
-      postings = await CONNECTORS[source.type].fetch(source.config, this.fetcher);
+      postings = await this.read(source.type, source.config, source.presetId);
     } catch (e) {
       const message = (e as Error).message.slice(0, 300);
       await this.tenant.inTenant(tenantScope, async (tx) => {
@@ -580,6 +629,7 @@ export class JobsService {
           remoteType: job.remoteType,
           salaryMin: job.salaryMin,
           salaryMax: job.salaryMax,
+          salaryCurrency: job.salaryCurrency,
           seniority: job.seniority,
           requiredSkills: job.requiredSkills,
           preferredSkills: job.preferredSkills,
@@ -617,7 +667,7 @@ export class JobsService {
     const { type, config } = this.resolve(input);
     let postings: RawPosting[];
     try {
-      postings = await CONNECTORS[type].fetch(config, this.fetcher);
+      postings = await this.read(type, config, input.presetId);
     } catch (e) {
       throw new ProblemException(
         502,
@@ -691,28 +741,50 @@ export class JobsService {
 
   /** Add jobs from their own pages: for sites that offer no feed, or a link a friend sent. */
   async importLinks(p: Principal, input: ImportLinks): Promise<ImportResult> {
-    const urls = [
+    const found = [
       ...new Set([
         ...input.urls,
         ...(input.text?.match(URL_IN_TEXT) ?? []).map((u) => u.replace(/[.,;:!?]+$/, '')),
       ]),
-    ].slice(0, 20);
-    if (urls.length === 0)
+    ];
+    if (found.length === 0)
       throw unprocessable('no-links', 'No links were found', 'Paste at least one https link');
     const results: ImportResult['results'] = [];
-    for (const url of urls) {
+    const failed = (url: string, message: string) =>
+      results.push({
+        url,
+        outcome: 'FAILED',
+        jobId: null,
+        title: null,
+        company: null,
+        message: message.slice(0, 300),
+      });
+    // LinkedIn, Indeed, Glassdoor and Bayt forbid automated reading: their pages are never opened, and
+    // their jobs come from the words the person pasted around each link.
+    const pasted = readPasted([...input.urls, '', input.text ?? ''].join('\n'));
+    const work: { url: string; raw: RawPosting | null }[] = [];
+    for (const job of pasted.slice(0, MAX_PASTED)) {
+      if (job.posting) work.push({ url: job.posting.url!, raw: job.posting });
+      else
+        failed(
+          job.pasted,
+          `${job.site} does not allow its pages to be read automatically. Paste the job's title and company on the two lines above its link, and it is added from your text.`,
+        );
+    }
+    const open = found.filter((u) => !closedSite(u)).slice(0, MAX_OPENED);
+    for (const url of open) work.push({ url, raw: null });
+    if (work.length === 0 && results.length === 0)
+      throw unprocessable(
+        'no-job-links',
+        'No job links were found',
+        'The links in this text do not lead to a job',
+      );
+    for (const { url, raw: fromText } of work) {
       let raw: RawPosting;
       try {
-        raw = await importPostingFromUrl(url, this.fetcher);
+        raw = fromText ?? (await importPostingFromUrl(url, this.fetcher));
       } catch (e) {
-        results.push({
-          url,
-          outcome: 'FAILED',
-          jobId: null,
-          title: null,
-          company: null,
-          message: (e as Error).message.slice(0, 300),
-        });
+        failed(url, (e as Error).message);
         continue;
       }
       results.push(
@@ -847,11 +919,12 @@ export class JobsService {
 
   private async readJob(tx: Tx, id: string): Promise<JobDto> {
     const [r] = await tx
-      .select({ job: jobs, companyName: companies.name })
+      .select({ job: jobs, companyName: companies.name, sourceName: jobSources.name })
       .from(jobs)
       .innerJoin(companies, eq(companies.id, jobs.companyId))
+      .leftJoin(jobSources, eq(jobSources.id, jobs.sourceId))
       .where(eq(jobs.id, id));
     if (!r) throw notFound(`Job ${id} does not exist`);
-    return toJobDto(r.job, r.companyName);
+    return toJobDto(r.job, r.companyName, r.sourceName);
   }
 }

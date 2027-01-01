@@ -5,6 +5,7 @@ import { applyFilters, sourceFiltersSchema } from '../filters.js';
 import { retryAfterMinutes } from '../jobs.service.js';
 import { CONNECTORS } from './index.js';
 import { Robots, extractJobPostings, importPostingFromUrl, pathGet } from './generic.js';
+import { yearlySalary } from './util.js';
 
 /** Canned answers by address; anything else answers 404 like a real site would. */
 class Pages implements JobFeedFetcher {
@@ -88,6 +89,136 @@ describe('platform connectors', () => {
       company: 'Globex',
       url: 'https://remotive.com/remote-jobs/7',
     });
+  });
+});
+
+describe('sources read by their published rules', () => {
+  const himalayas = 'https://himalayas.app/jobs/api?limit=20';
+  const job = (n: number, extra: object = {}) => ({
+    guid: `https://himalayas.app/jobs/${n}`,
+    applicationLink: `https://himalayas.app/jobs/${n}?utm_source=api`,
+    title: `Engineer ${n}`,
+    companyName: 'Acme',
+    locationRestrictions: [],
+    pubDate: 1790000000,
+    ...extra,
+  });
+
+  it('Himalayas: twenty a page by cursor, its own link, closed listings left out, pay made yearly', async () => {
+    const f = new Pages();
+    f.pages.set(
+      himalayas,
+      JSON.stringify({
+        nextCursor: 'c 2',
+        jobs: [
+          job(1, { minSalary: 30, maxSalary: 50, salaryPeriod: 'hourly', currency: 'EUR' }),
+          job(2, { expiryDate: 1000000000 }),
+        ],
+      }),
+    );
+    f.pages.set(
+      `${himalayas}&cursor=c%202`,
+      JSON.stringify({ jobs: [job(3, { locationRestrictions: ['Kenya', 'Ethiopia'] })] }),
+    );
+    const out = await CONNECTORS.HIMALAYAS.fetch({}, f);
+    expect(out.map((p) => p.title)).toEqual(['Engineer 1', 'Engineer 3']);
+    expect(out[0]).toMatchObject({
+      url: 'https://himalayas.app/jobs/1?utm_source=api',
+      location: 'Worldwide (Remote)',
+      salary: { min: 62_400, max: 104_000, currency: 'EUR' },
+    });
+    expect(out[1]!.location).toBe('Kenya, Ethiopia (Remote)');
+    expect(f.asked).toHaveLength(2);
+  });
+
+  it('Jobicy: the current address, with pay and its currency', async () => {
+    const f = new Pages();
+    f.pages.set(
+      'https://jobicy.com/api/jobs?count=200&industry=engineering',
+      JSON.stringify({
+        jobs: [
+          {
+            id: 9,
+            url: 'https://jobicy.com/jobs/9',
+            jobTitle: 'SRE',
+            companyName: 'Globex',
+            jobGeo: 'Anywhere',
+            salaryMin: 4000,
+            salaryMax: 6000,
+            salaryCurrency: 'USD',
+            salaryPeriod: 'monthly',
+          },
+        ],
+      }),
+    );
+    const out = await CONNECTORS.JOBICY.fetch({ industry: 'engineering' }, f);
+    expect(out[0]).toMatchObject({
+      url: 'https://jobicy.com/jobs/9',
+      salary: { min: 48_000, max: 72_000, currency: 'USD' },
+    });
+  });
+
+  it('SmartRecruiters: the posting’s own address when it was read in full', async () => {
+    const f = new Pages();
+    const api = 'https://api.smartrecruiters.com/v1/companies/acme/postings';
+    f.pages.set(
+      `${api}?limit=100&offset=0`,
+      JSON.stringify({
+        content: [
+          { id: '1', name: 'A' },
+          { id: '2', name: 'B' },
+        ],
+      }),
+    );
+    f.pages.set(
+      `${api}/1`,
+      JSON.stringify({ postingUrl: 'https://jobs.smartrecruiters.com/acme/1-a', jobAd: {} }),
+    );
+    const out = await CONNECTORS.SMARTRECRUITERS.fetch({ company: 'acme' }, f);
+    expect(out.map((p) => p.url)).toEqual([
+      'https://jobs.smartrecruiters.com/acme/1-a',
+      'https://jobs.smartrecruiters.com/acme/2',
+    ]);
+  });
+
+  it('EthioJobs: the newest job pages of its sitemap, read from the data each page publishes', async () => {
+    const entry = CATALOG.find((e) => e.id === 'ethiojobs')!;
+    const built = buildConfig(entry, entry.starter!);
+    if ('problem' in built) throw new Error(built.problem);
+    const f = new Pages();
+    f.pages.set(
+      'https://ethiojobs.net/sitemap-jobs.xml',
+      `<urlset><url><loc>https://ethiojobs.net/job/abc-accountant</loc></url><url><loc>https://ethiojobs.net/companies/x</loc></url></urlset>`,
+    );
+    f.pages.set('https://ethiojobs.net/job/abc-accountant', jobLd('Accountant'));
+    const out = await CONNECTORS[entry.type!].fetch(built.config, f);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      title: 'Accountant',
+      company: 'Acme Ltd',
+      url: 'https://ethiojobs.net/job/abc-accountant',
+    });
+  });
+
+  it('pay with an unknown period, or a small figure with none, is left out rather than guessed', () => {
+    expect(yearlySalary(300, 400, 'USD', 'DAY')).toBeNull();
+    expect(yearlySalary(40, 60, 'USD', undefined)).toBeNull();
+    expect(yearlySalary(50_000, null, 'eur', 'YEAR')).toEqual({
+      min: 50_000,
+      max: null,
+      currency: 'EUR',
+    });
+    expect(yearlySalary(null, undefined, 'USD', 'YEAR')).toBeNull();
+  });
+
+  it('every recommended source builds valid settings and keeps to its site’s pace', () => {
+    const starter = CATALOG.filter((e) => e.starter);
+    expect(starter.map((e) => e.id)).toContain('ethiojobs');
+    for (const e of starter) {
+      const built = buildConfig(e, e.starter!);
+      expect('problem' in built ? built.problem : null, e.id).toBeNull();
+      expect(e.minPollMinutes, e.id).toBeGreaterThanOrEqual(60);
+    }
   });
 });
 

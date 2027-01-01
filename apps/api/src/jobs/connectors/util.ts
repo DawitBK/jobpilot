@@ -106,3 +106,41 @@ export function placeOf(
 
 export const defaultCompany = (config: Record<string, string>, fallback: string) =>
   config['companyName']?.trim() || fallback;
+
+const PERIODS: [RegExp, number][] = [
+  [/^(annual|annually|year|yearly|per[- ]year.*)$/i, 1],
+  [/^(month|monthly|per[- ]month.*)$/i, 12],
+  [/^(fortnight|fortnightly|biweekly)$/i, 26],
+  [/^(week|weekly|per[- ]week.*)$/i, 52],
+  [/^(hour|hourly|per[- ]hour.*)$/i, 2080],
+];
+
+/**
+ * Pay as whole units a year. A source that pays by the hour or the month says so; a period this does not know
+ * means the figure is left out rather than compared as if it were yearly.
+ */
+export function yearlySalary(
+  min: unknown,
+  max: unknown,
+  currency: unknown,
+  period: unknown,
+): RawPosting['salary'] {
+  const said = text(period).trim();
+  const times = said ? PERIODS.find(([re]) => re.test(said))?.[1] : 1;
+  if (!times) return null;
+  const figure = (v: unknown) => {
+    const n = Number(v);
+    // With no period given, a figure this small is not a year's pay, and nothing says what it is.
+    if (v === null || v === '' || !Number.isFinite(n) || n <= 0 || (!said && n < 1000)) return null;
+    const year = Math.round(n * times);
+    return year < 2_000_000_000 ? year : null;
+  };
+  const [a, b] = [figure(min), figure(max)];
+  if (a === null && b === null) return null;
+  const code = text(currency).trim().toUpperCase();
+  return {
+    min: a !== null && b !== null ? Math.min(a, b) : a,
+    max: a !== null && b !== null ? Math.max(a, b) : b,
+    currency: /^[A-Z]{3}$/.test(code) ? code : null,
+  };
+}

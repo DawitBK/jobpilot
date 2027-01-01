@@ -28,12 +28,17 @@ export const jobSchema = z.object({
   companyId: z.uuid(),
   companyName: z.string(),
   sourceId: z.uuid().nullable(),
+  sourceName: z.string().nullable().describe('The source it came from, to credit it'),
   title: z.string(),
   description: z.string(),
   location: z.string().nullable(),
   remoteType: z.enum(REMOTE_TYPES),
   salaryMin: z.number().int().nullable(),
   salaryMax: z.number().int().nullable(),
+  salaryCurrency: z
+    .string()
+    .nullable()
+    .describe('Three-letter code, or null when the posting does not say'),
   seniority: z.enum(SENIORITIES).nullable(),
   employmentType: z.enum(EMPLOYMENT_TYPES),
   requiredSkills: z.array(z.string()),
@@ -205,6 +210,11 @@ export const catalogEntrySchema = z.object({
   note: z.string().nullable(),
   tested: z.string().nullable(),
   tags: z.array(z.string()),
+  minPollMinutes: z.number().int().describe('The source is never read more often than this'),
+  starter: z
+    .record(z.string(), z.string())
+    .nullable()
+    .describe('What to fill in when adding the recommended set; null when not part of it'),
 });
 export type CatalogEntryDto = z.output<typeof catalogEntrySchema>;
 
@@ -262,7 +272,9 @@ export const importLinksSchema = z
       .trim()
       .max(200_000)
       .optional()
-      .describe('Pasted text, such as an alert email: every https link in it is tried'),
+      .describe(
+        'Pasted text, such as an alert email: every https link in it is tried. Jobs of sites that forbid automated reading are taken from the words around their links',
+      ),
   })
   .strict()
   .refine((v) => v.urls.length > 0 || !!v.text, {

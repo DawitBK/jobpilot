@@ -80,13 +80,18 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <Link className="font-medium hover:underline" href={`/jobs/${j.id}`}>
                   {j.title}
                 </Link>
-                <div className="text-xs text-muted">{j.companyName}</div>
+                <div className="text-xs text-muted">
+                  {j.companyName}
+                  {j.sourceName ? ` · from ${j.sourceName}` : ''}
+                </div>
               </td>
               <td className="td">
                 {label(j.remoteType)}
                 {j.location ? <div className="text-xs text-muted">{j.location}</div> : null}
               </td>
-              <td className="td text-muted">{salaryRange(j.salaryMin, j.salaryMax)}</td>
+              <td className="td text-muted">
+                {salaryRange(j.salaryMin, j.salaryMax, j.salaryCurrency)}
+              </td>
               <td className="td text-muted">{timeAgo(j.postedAt)}</td>
               <td className="td">
                 <Badge tone={statusTone(j.status)}>{label(j.status)}</Badge>

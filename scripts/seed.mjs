@@ -12,6 +12,8 @@
  * SEED_DOMAIN (a reserved .test name) makes a second cast beside one that already exists; SEED_INTO_TOKEN and
  * SEED_INTO_ORG_NAME put the cast into a workspace that is already there (see below).
  *
+ * SEED_LIVE_SOURCES=1 leaves the job sources switched on, so real jobs arrive within a minute.
+ *
  * SEED_PASSWORD is the one password every demo account gets (12 characters or more). Outside
  * production a default is used and printed; against anything else you must set it yourself.
  */
@@ -261,20 +263,21 @@ async function main() {
     log(`  jobs: ${await addJobs(ritaGlobex, GLOBEX_JOBS)} added to ${OTHER_AGENCY.name}`);
   }
 
-  // ---- sources: one that was run (and really failed: the board does not exist), one switched off
+  // ---- sources: real ones, from the catalog. Switched off unless SEED_LIVE_SOURCES=1, so that seeding a test
+  // stack does not read other people's sites.
+  const live = process.env.SEED_LIVE_SOURCES === '1';
   const existingSources = must(
     await call('GET', '/sources', { token: rita.accessToken }),
     'sources',
   );
-  const have = new Set((existingSources.items ?? existingSources).map((s) => s.name));
-  for (const [i, s] of SOURCES.entries()) {
-    if (have.has(s.name)) continue;
+  const have = new Set((existingSources.items ?? existingSources).map((s) => s.presetId));
+  for (const s of SOURCES) {
+    if (have.has(s.presetId)) continue;
     const created = must(
-      await call('POST', '/sources', { token: rita.accessToken, body: s }),
-      `source ${s.name}`,
+      await call('POST', '/sources/from-catalog', { token: rita.accessToken, body: s }),
+      `source ${s.presetId}`,
     );
-    if (i === 0) await call('POST', `/sources/${created.id}/run`, { token: rita.accessToken });
-    else
+    if (!live)
       must(
         await call('PATCH', `/sources/${created.id}`, {
           token: rita.accessToken,
