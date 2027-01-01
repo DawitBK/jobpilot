@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge, Notice, PageHeader, statusTone } from '@/components/ui';
-import { formatDateTime, label } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
+import { label } from '@/lib/format';
 import { apiOrNull, requireMe } from '@/lib/server-api';
 import type { ApplicationDetail, DocumentsResponse, EmailItem, Review } from '@/lib/types';
 import { ApprovalCard, Transitions } from './actions';
@@ -169,7 +170,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
                         {label(e.toState)}
                       </span>
                       <span className="text-xs text-muted">
-                        {actor.text} · {formatDateTime(e.createdAt)}
+                        {actor.text} · <LocalTime iso={e.createdAt} />
                       </span>
                     </div>
                     {note ? <p className="mt-1 text-sm text-muted">“{note}”</p> : null}
@@ -242,7 +243,9 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
           ) : null}
 
           {app.approvedAt ? (
-            <p className="text-sm text-muted">Approved {formatDateTime(app.approvedAt)}.</p>
+            <p className="text-sm text-muted">
+              Approved <LocalTime iso={app.approvedAt} />.
+            </p>
           ) : null}
 
           {canWrite && next.length > 0 ? (

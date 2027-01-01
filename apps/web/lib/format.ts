@@ -34,12 +34,14 @@ export function formatDate(iso: string | null | undefined): string {
     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export function formatDateTime(iso: string | null | undefined): string {
+/** In the time zone of whoever runs this; pass 'UTC' where that is a server, and the text says so. */
+export function formatDateTime(iso: string | null | undefined, timeZone?: 'UTC'): string {
   if (!iso) return '–';
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
     : d.toLocaleString('en-GB', {
+        ...(timeZone ? { timeZone, timeZoneName: 'short' as const } : {}),
         day: '2-digit',
         month: 'short',
         year: 'numeric',

@@ -55,13 +55,14 @@ export function ApprovalCard({
       ) : null}
       <button
         className="btn btn-primary mt-3 w-full"
-        disabled={m.busy || (needsAck && !read)}
+        disabled={m.busy || m.refreshing || (needsAck && !read)}
         onClick={() => {
           if (window.confirm('Approve this application?'))
             void m.run(
               'POST',
               `/applications/${applicationId}/approve`,
               needsAck ? { acknowledgeRisks: true } : {},
+              { done: () => ({ text: 'Approved. Your name and the time are recorded.' }) },
             );
         }}
       >
@@ -91,6 +92,7 @@ export function Transitions({
           <button
             key={s}
             className={`btn ${DANGER.has(s) ? 'text-bad' : ''}`}
+            disabled={m.refreshing}
             onClick={() => setTarget(s)}
           >
             {label(s)}
@@ -106,10 +108,12 @@ export function Transitions({
           className="space-y-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            const r = await m.run('POST', `/applications/${applicationId}/transition`, {
-              to: target,
-              ...(note.trim() ? { note: note.trim() } : {}),
-            });
+            const r = await m.run(
+              'POST',
+              `/applications/${applicationId}/transition`,
+              { to: target, ...(note.trim() ? { note: note.trim() } : {}) },
+              { done: () => ({ text: `Moved to ${label(target ?? '')}` }) },
+            );
             if (r.ok) {
               setTarget(null);
               setNote('');

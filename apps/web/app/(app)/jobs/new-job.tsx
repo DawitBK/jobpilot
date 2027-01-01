@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Field, Modal, useMutation } from '@/components/form';
 import { Notice } from '@/components/ui';
+import type { Job } from '@/lib/types';
 
 const csv = (v: string) =>
   v
@@ -10,22 +11,24 @@ const csv = (v: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+const EMPTY = {
+  companyName: '',
+  title: '',
+  description: '',
+  location: '',
+  remoteType: 'REMOTE',
+  seniority: '',
+  salaryMin: '',
+  salaryMax: '',
+  requiredSkills: '',
+  preferredSkills: '',
+  applicationUrl: '',
+  visa: '',
+};
+
 export function NewJob() {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({
-    companyName: '',
-    title: '',
-    description: '',
-    location: '',
-    remoteType: 'REMOTE',
-    seniority: '',
-    salaryMin: '',
-    salaryMax: '',
-    requiredSkills: '',
-    preferredSkills: '',
-    applicationUrl: '',
-    visa: '',
-  });
+  const [f, setF] = useState(EMPTY);
   const m = useMutation();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
     setF({ ...f, [k]: e.target.value });
@@ -39,7 +42,7 @@ export function NewJob() {
   return (
     <>
       <button className="btn btn-primary" onClick={() => setOpen(true)}>
-        Add a job
+        {m.refreshing ? 'Updating the list…' : 'Add a job'}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Add a job posting" wide>
         <form
@@ -47,21 +50,34 @@ export function NewJob() {
           onSubmit={async (e) => {
             e.preventDefault();
             if (badPay) return;
-            const r = await m.run('POST', '/jobs', {
-              companyName: f.companyName.trim(),
-              title: f.title.trim(),
-              description: f.description.trim(),
-              ...(f.location.trim() ? { location: f.location.trim() } : {}),
-              remoteType: f.remoteType,
-              ...(f.seniority ? { seniority: f.seniority } : {}),
-              ...(min !== null ? { salaryMin: min } : {}),
-              ...(max !== null ? { salaryMax: max } : {}),
-              requiredSkills: csv(f.requiredSkills),
-              preferredSkills: csv(f.preferredSkills),
-              ...(f.applicationUrl.trim() ? { applicationUrl: f.applicationUrl.trim() } : {}),
-              ...(f.visa ? { visaSponsorship: f.visa === 'yes' } : {}),
-            });
-            if (r.ok) setOpen(false);
+            const r = await m.run<Job>(
+              'POST',
+              '/jobs',
+              {
+                companyName: f.companyName.trim(),
+                title: f.title.trim(),
+                description: f.description.trim(),
+                ...(f.location.trim() ? { location: f.location.trim() } : {}),
+                remoteType: f.remoteType,
+                ...(f.seniority ? { seniority: f.seniority } : {}),
+                ...(min !== null ? { salaryMin: min } : {}),
+                ...(max !== null ? { salaryMax: max } : {}),
+                requiredSkills: csv(f.requiredSkills),
+                preferredSkills: csv(f.preferredSkills),
+                ...(f.applicationUrl.trim() ? { applicationUrl: f.applicationUrl.trim() } : {}),
+                ...(f.visa ? { visaSponsorship: f.visa === 'yes' } : {}),
+              },
+              {
+                done: (job) => ({
+                  text: `Added: ${f.title.trim()} at ${f.companyName.trim()}`,
+                  href: job ? `/jobs/${job.id}` : undefined,
+                }),
+              },
+            );
+            if (r.ok) {
+              setOpen(false);
+              setF(EMPTY);
+            }
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -131,7 +147,10 @@ export function NewJob() {
                 onChange={set('salaryMax')}
               />
             </Field>
-            <Field label="Required skills" hint="Separate with commas">
+            <Field
+              label="Required skills"
+              hint="Separate with commas. Leave empty to read them from the description."
+            >
               <input className="input" value={f.requiredSkills} onChange={set('requiredSkills')} />
             </Field>
             <Field label="Nice to have" hint="Separate with commas">
@@ -167,7 +186,7 @@ export function NewJob() {
               Cancel
             </button>
             <button className="btn btn-primary" disabled={m.busy || badPay}>
-              Add job
+              {m.busy ? 'Adding…' : 'Add job'}
             </button>
           </div>
         </form>

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Badge, Empty, PageHeader, Pager, Table, num } from '@/components/ui';
-import { formatDateTime } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
 import { api, qs, requireMe } from '@/lib/server-api';
 import type { AuditEntry, Page } from '@/lib/types';
 import { VerifyChain } from './verify';
@@ -31,7 +31,9 @@ export default async function AuditPage({
           {data.items.map((a) => (
             <tr key={a.id}>
               <td className="td tabular-nums text-muted">{a.id}</td>
-              <td className="td">{formatDateTime(a.createdAt)}</td>
+              <td className="td">
+                <LocalTime iso={a.createdAt} />
+              </td>
               <td className="td">
                 <Badge>{a.actorType.toLowerCase().replace('_', ' ')}</Badge>
               </td>

@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Field, useMutation } from '@/components/form';
 import { Badge, Notice } from '@/components/ui';
-import { formatDateTime, label } from '@/lib/format';
+import { LocalTime } from '@/components/local-time';
+import { label } from '@/lib/format';
 import type { DocumentItem, DocumentsResponse } from '@/lib/types';
 
 const VERDICT_TONE = {
@@ -29,7 +30,7 @@ function Doc({ doc }: { doc: DocumentItem }) {
         <span className="text-xs text-muted">
           version {doc.version} ·{' '}
           {doc.provider === 'manual' ? 'written by a person' : `written by AI (${doc.model})`} ·{' '}
-          {formatDateTime(doc.createdAt)}
+          <LocalTime iso={doc.createdAt} />
         </span>
         {doc.needsReview ? <Badge tone="bad">Stopped for review</Badge> : null}
         {bad > 0 ? (

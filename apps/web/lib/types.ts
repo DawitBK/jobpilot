@@ -225,6 +225,12 @@ export interface Match {
   scoringVersion: string;
 }
 
+/** How many applications there are in each stage, over all of them. */
+export interface ApplicationSummary {
+  total: number;
+  byState: Record<string, number>;
+}
+
 export interface Application {
   id: string;
   candidateProfileId: string;

@@ -454,3 +454,49 @@ test.describe('a forgotten or changed password', () => {
     await expect(page).toHaveURL(/\/dashboard/);
   });
 });
+
+test.describe('saving something', () => {
+  test.use({ timezoneId: 'Africa/Addis_Ababa' });
+
+  test('adding a job says so, links to it, and the list shows it', async ({ page }) => {
+    const person = await newPerson('Adds A Job');
+    await signInUi(page, person.email);
+    await open(page, '/jobs');
+    await expect(page.getByText('0 jobs', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add a job' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a job posting' });
+    await dialog.getByLabel('Company').fill('Acme');
+    await dialog.getByLabel('Job title').fill('Platform Engineer');
+    await dialog.getByLabel('Description').fill('Docker and PostgreSQL every day.');
+    await dialog.getByRole('button', { name: 'Add job' }).click();
+    const message = page.getByTestId('toaster');
+    await expect(message).toContainText('Added: Platform Engineer at Acme');
+    await expect(page.getByText('1 jobs', { exact: true })).toBeVisible();
+    await message.getByRole('link', { name: 'Open' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Platform Engineer');
+    await expect(page.getByText('postgresql', { exact: true })).toBeVisible();
+  });
+
+  test('moving an application says so, and its timeline is in the reader’s own time', async ({
+    page,
+  }) => {
+    const { person, applicationId } = await personWithApplication('Reads The Clock', {});
+    await signInUi(page, person.email);
+    await open(page, `/applications/${applicationId}`);
+    await page
+      .getByLabel('Move this application')
+      .getByRole('button', { name: 'Shortlisted' })
+      .click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Move' }).click();
+    await expect(page.getByTestId('toaster')).toContainText('Moved to Shortlisted');
+    const time = page.getByLabel('Timeline').locator('time').first();
+    const iso = await time.getAttribute('datetime');
+    const local = new Date(iso!).toLocaleTimeString('en-GB', {
+      timeZone: 'Africa/Addis_Ababa',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    await expect(time).toContainText(local);
+    await expect(time).not.toContainText('UTC');
+  });
+});

@@ -38,6 +38,12 @@ export class ApplicationsController {
   }
 
   @RequirePermission('applications:read')
+  @Get('summary')
+  summary(@CurrentUser() p: Principal) {
+    return this.applications.summary(p);
+  }
+
+  @RequirePermission('applications:read')
   @Get(':id')
   get(@CurrentUser() p: Principal, @Param(idParams) params: { id: string }) {
     return this.applications.get(p, params.id);
